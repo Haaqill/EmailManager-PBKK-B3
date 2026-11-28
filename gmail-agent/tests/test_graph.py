@@ -249,6 +249,7 @@ def test_callback_hasil_item_untuk_approve_dan_edit(gmail):
         "labels": ["Kategori/Tugas", "Prioritas/Mendesak"],
         "archived": False,
         "draft_id": "draft-1",
+        "trashed": False,
         "actions_ok": 2,
         "actions_failed": 0,
     }
@@ -257,6 +258,7 @@ def test_callback_hasil_item_untuk_approve_dan_edit(gmail):
         "labels": ["Kategori/Pribadi", "Prioritas/Normal"],
         "archived": True,
         "draft_id": "draft-2",
+        "trashed": False,
         "actions_ok": 3,
         "actions_failed": 0,
     }
@@ -293,6 +295,7 @@ def test_callback_hasil_gagal_draft_tetap_menyimpan_label(gmail, monkeypatch):
                 "labels": ["Kategori/Tugas", "Prioritas/Mendesak"],
                 "archived": False,
                 "draft_id": None,
+                "trashed": False,
                 "actions_ok": 1,
                 "actions_failed": 1,
             },
@@ -330,6 +333,7 @@ def test_sampah_dilewati_tanpa_menjalankan_aksi(gmail):
                 "labels": [],
                 "archived": False,
                 "draft_id": None,
+                "trashed": False,
                 "actions_ok": 0,
                 "actions_failed": 0,
             },

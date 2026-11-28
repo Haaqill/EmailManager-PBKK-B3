@@ -15,6 +15,7 @@ from app.gmail.schemas import (
     GmailMessage,
     GmailThread,
     GmailThreadSummary,
+    GmailTrashResult,
 )
 from pydantic import ValidationError
 
@@ -180,6 +181,13 @@ class MockGmailAPIClient:
         row = self._get_row(thread_id)
         row.labels = [label for label in row.labels if label != "INBOX"]
         return GmailArchiveResult(archived=True)
+
+    def trash(self, *, thread_id: str) -> GmailTrashResult:
+        row = self._get_row(thread_id)
+        row.labels = [label for label in row.labels if label != "INBOX"]
+        if "TRASH" not in row.labels:
+            row.labels.append("TRASH")
+        return GmailTrashResult(trashed=True)
 
     def create_draft(self, *, thread_id: str, body: str) -> GmailDraftResult:
         row = self._get_row(thread_id)

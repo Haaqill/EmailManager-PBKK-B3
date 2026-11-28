@@ -1,4 +1,4 @@
-"""Implementasi 5 tool MVP (B).
+"""Implementasi 5 tool MVP dan trash_thread (B).
 
 Setiap tool:
 - Menerima args (BaseModel) + ctx (ToolContext)
@@ -13,7 +13,9 @@ Aturan dari kontrak:
 - Filter terstruktur: LLM tidak menulis query Gmail.
 - label_thread: hapus label Kategori/* dan Prioritas/* lama, lalu pasang baru.
 - create_draft_reply: penerima & subjek dari header thread (bukan argumen).
-- trash_thread: SETELAH MVP.
+- trash_thread: pindah ke Sampah Gmail (bisa dipulihkan), bukan hapus permanen.
+  Tidak ada di ALL_TOOLS_MVP; hanya diizinkan node execute untuk item Spam yang
+  dikonfirmasi pengguna (confirmed_trash).
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ from app.gmail.schemas import (
     LabelThreadResult,
     ScanEmailsArgs,
     ScanEmailsResult,
+    TrashThreadArgs,
+    TrashThreadResult,
 )
 from app.gmail.query import build_gmail_query
 
@@ -271,12 +275,33 @@ def create_draft_reply(
 
 
 # ══════════════════════════════════════════════════════════════════
+# Tool 6: trash_thread
+# ══════════════════════════════════════════════════════════════════
+
+
+def trash_thread(
+    args: TrashThreadArgs, ctx: ToolContext
+) -> ToolResult[TrashThreadResult]:
+    """Pindahkan thread ke Sampah Gmail. Bisa dipulihkan pengguna selama 30 hari."""
+    client = _client(ctx)
+    try:
+        hasil = client.trash(thread_id=args.thread_id)
+    except LookupError as exc:
+        raise NotFoundError(f"Thread {args.thread_id!r} tidak ditemukan.") from exc
+
+    return ToolResult.sukses(TrashThreadResult(trashed=hasil.trashed))
+
+
+# ══════════════════════════════════════════════════════════════════
 # Registrasi ke dispatcher
 # ══════════════════════════════════════════════════════════════════
 
 
 def register_all_tools() -> None:
-    """Daftarkan 5 tool MVP ke dispatcher.
+    """Daftarkan 5 tool MVP dan trash_thread ke dispatcher.
+
+    Terdaftar tidak sama dengan diizinkan: allowlist per konteks (ToolContext)
+    yang menentukan tool mana yang boleh dipanggil.
 
     Dipanggil sekali saat aplikasi start, atau di fixture tes.
     Idempoten: jika tool sudah terdaftar, tidak raise.
@@ -291,6 +316,7 @@ def register_all_tools() -> None:
         ("label_thread", LabelThreadArgs, label_thread),
         ("archive_thread", ArchiveThreadArgs, archive_thread),
         ("create_draft_reply", CreateDraftReplyArgs, create_draft_reply),
+        (TRASH_TOOL, TrashThreadArgs, trash_thread),
     ]
 
     for nama, model, fn in pasangan:
@@ -298,7 +324,9 @@ def register_all_tools() -> None:
             d.register_tool(nama, model, fn)
 
 
-# Allowlist MVP: semua 5 tool. Setelah MVP, trash ditambahkan.
+TRASH_TOOL = "trash_thread"
+
+# Allowlist bawaan: 5 tool MVP, tanpa trash_thread.
 ALL_TOOLS_MVP: frozenset[str] = frozenset(
     {
         "scan_emails",

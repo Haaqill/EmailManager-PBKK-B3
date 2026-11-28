@@ -109,7 +109,7 @@ def html_to_text(html: str) -> str: ...
 
 Category = Literal["Akademik", "Tugas", "Pengumuman", "Pribadi", "Promosi", "Spam"]
 Priority = Literal["Mendesak", "Normal", "Nanti"]
-Action = Literal["keep", "archive", "trash"]  # trash: setelah MVP
+Action = Literal["keep", "archive", "trash"]  # trash hanya untuk Spam, dengan konfirmasi
 # Keyakinan model atas category + action. Bukan gerbang keamanan: tidak boleh
 # mengubah keputusan bawaan, requires_confirmation, atau melewati review.
 Confidence = Literal["tinggi", "sedang", "rendah"]
@@ -146,9 +146,13 @@ class ReviewDecision(BaseModel):
     thread_id: str
     status: Literal["approved", "edited", "rejected"]
     edited: PlanItem | None = None  # wajib jika status == "edited"
+    # Item trash hanya dijalankan bila pengguna mengonfirmasinya secara eksplisit.
+    confirmed_trash: bool = False
 
     @model_validator(mode="after")
     def _edited_wajib_jika_status_edited(self) -> "ReviewDecision":
+        if self.status == "rejected" and self.confirmed_trash:
+            raise ValueError("confirmed_trash tidak boleh diisi untuk keputusan rejected")
         if self.status == "edited" and self.edited is None:
             raise ValueError("status='edited' wajib menyertakan field edited")
         if self.status != "edited" and self.edited is not None:

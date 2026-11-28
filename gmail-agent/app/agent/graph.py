@@ -46,6 +46,8 @@ from app.privacy.redact import pii_map_for, release_pii_map
 
 READ_TOOLS = {"scan_emails", "fetch_thread"}
 WRITE_TOOLS = {"label_thread", "archive_thread", "create_draft_reply"}
+# Hanya diizinkan di node execute, dan hanya dipanggil untuk item trash yang dikonfirmasi.
+TRASH_TOOL = "trash_thread"
 MAX_BATCH = 10
 MAX_CORRECTIONS = 2
 
@@ -210,7 +212,7 @@ class InboxGraph:
         return {"decisions": decisions, "errors": errors}
 
     def _execute(self, state: InboxState) -> dict:
-        ctx = self._ctx(state["batch_id"], WRITE_TOOLS)
+        ctx = self._ctx(state["batch_id"], WRITE_TOOLS | {TRASH_TOOL})
         plan = {p["thread_id"]: p for p in state.get("plan", [])}
         history = list(state.get("action_history", []))
 
@@ -230,10 +232,13 @@ class InboxGraph:
                 "labels": [],
                 "archived": False,
                 "draft_id": None,
+                "trashed": False,
                 "actions_ok": 0,
                 "actions_failed": 0,
             }
-            if item["action"] != "trash":
+            is_trash = item["action"] == "trash"
+            # Trash tanpa konfirmasi eksplisit tidak menyentuh Gmail sama sekali.
+            if not is_trash or d.get("confirmed_trash"):
                 hasil["status"] = "ok"
 
                 def catat(
@@ -260,7 +265,10 @@ class InboxGraph:
                 if item["action"] == "archive":
                     archive_result = run(tid, "archive_thread", {})
                     catat(archive_result, "archived", "archived")
-                if item.get("draft_body"):
+                if is_trash:
+                    trash_result = run(tid, TRASH_TOOL, {})
+                    catat(trash_result, "trashed", "trashed")
+                if item.get("draft_body") and not is_trash:
                     draft_result = run(
                         tid, "create_draft_reply", {"body": item["draft_body"]}
                     )

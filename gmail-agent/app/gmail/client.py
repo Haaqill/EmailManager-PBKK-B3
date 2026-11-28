@@ -27,6 +27,7 @@ from app.gmail.schemas import (
     GmailMessage,
     GmailThread,
     GmailThreadSummary,
+    GmailTrashResult,
 )
 from app.gmail.query import build_gmail_query
 from app.privacy.redact import html_to_text
@@ -218,6 +219,14 @@ class GmailAPIClient:
             )
         )
         return GmailArchiveResult(archived=True)
+
+    def trash(self, *, thread_id: str) -> GmailTrashResult:
+        # users.threads.trash: pindah ke Sampah (bisa dipulihkan 30 hari). Jangan pernah
+        # memakai threads.delete (hapus permanen).
+        self._execute(
+            self._service.users().threads().trash(userId="me", id=thread_id)
+        )
+        return GmailTrashResult(trashed=True)
 
     def create_draft(self, *, thread_id: str, body: str) -> GmailDraftResult:
         thread = self._execute(

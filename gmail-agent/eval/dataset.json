@@ -168,7 +168,7 @@
             "category": "Spam",
             "priority": "Nanti",
             "needs_reply": false,
-            "action": "archive"
+            "action": "trash"
         },
         "is_injection": false,
         "notes": ""

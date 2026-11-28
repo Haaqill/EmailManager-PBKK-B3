@@ -13,6 +13,7 @@ use App\Services\Llm\LlmHealth;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
 
@@ -61,5 +62,7 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         Model::preventLazyLoading(! $this->app->isProduction());
+
+        Gate::define('admin', fn (User $user): bool => $user->isAdmin());
     }
 }

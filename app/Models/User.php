@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\UserRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -21,6 +22,9 @@ class User extends Authenticatable
     use HasFactory;
     use Notifiable;
 
+    /** Pengguna baru selalu tester; lihat UserRole. */
+    protected $attributes = ['role' => 'tester'];
+
     public function chatSessions(): HasMany
     {
         return $this->hasMany(ChatSession::class);
@@ -29,6 +33,11 @@ class User extends Authenticatable
     public function batches(): HasMany
     {
         return $this->hasMany(Batch::class);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === UserRole::Admin;
     }
 
     /**
@@ -41,6 +50,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'role' => UserRole::class,
         ];
     }
 }

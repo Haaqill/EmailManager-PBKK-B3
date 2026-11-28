@@ -6,6 +6,9 @@
         ['label' => 'Riwayat', 'route' => 'riwayat.index', 'active' => request()->routeIs('riwayat.*')],
         ['label' => 'Pengaturan', 'route' => 'pengaturan', 'active' => request()->routeIs('pengaturan')],
     ];
+    if (Auth::user()->can('admin')) {
+        $items[] = ['label' => 'Admin', 'route' => 'admin', 'active' => request()->routeIs('admin')];
+    }
     $focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
 @endphp
 

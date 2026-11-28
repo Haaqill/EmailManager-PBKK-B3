@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\BatchController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChatHistoryController;
@@ -30,6 +31,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('batch.show');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('pengaturan');
+
+    Route::get('/admin', [AdminController::class, 'index'])->middleware('can:admin')->name('admin');
 });
 
 Route::middleware('auth')->group(function () {

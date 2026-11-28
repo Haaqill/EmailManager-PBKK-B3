@@ -4,7 +4,7 @@
         ['label' => 'Obrolan', 'route' => 'chat', 'active' => request()->routeIs('chat', 'chat.show')],
         ['label' => 'Batch', 'route' => 'batch', 'active' => request()->routeIs('batch', 'batch.show')],
         ['label' => 'Riwayat', 'route' => 'riwayat.index', 'active' => request()->routeIs('riwayat.*')],
-        ['label' => 'Pengaturan', 'route' => null, 'active' => false],
+        ['label' => 'Pengaturan', 'route' => 'pengaturan', 'active' => request()->routeIs('pengaturan')],
     ];
     $focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
 @endphp

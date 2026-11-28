@@ -1,0 +1,260 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\BatchIndex;
+use App\Livewire\GmailConnection;
+use App\Livewire\LlmStatus;
+use App\Models\User;
+use App\Services\Agent\AgentClient;
+use App\Services\Agent\AgentUnavailable;
+use App\Services\Agent\FakeAgentClient;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** Agen yang tidak bisa dihubungi untuk semua operasi Gmail dan batch. */
+class UnreachableAgentClient extends FakeAgentClient
+{
+    public function __construct(private readonly ?string $agentCode = null)
+    {
+    }
+
+    public function getGmailStatus(int $userId): array
+    {
+        throw new AgentUnavailable('mati', agentCode: $this->agentCode);
+    }
+
+    public function startGmailLogin(int $userId): array
+    {
+        throw new AgentUnavailable('mati', agentCode: $this->agentCode);
+    }
+
+    public function startBatch(int $userId, array $filters): string
+    {
+        throw new AgentUnavailable('ditolak', agentCode: $this->agentCode);
+    }
+}
+
+class SettingsPageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const KEY = 'kunci-rahasia-uji-123';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['agent.driver' => 'fake']);
+        config(['services.llm' => [
+            'providers' => ['senopati', 'ollama'],
+            'senopati' => ['base_url' => 'https://llm.kampus.test/v1', 'model' => 'qwen3:14b', 'api_key' => self::KEY],
+            'ollama' => ['base_url' => 'http://127.0.0.1:11434/v1', 'model' => 'qwen3:4b', 'api_key' => ''],
+            'timeout' => 60,
+            'max_tokens' => 1024,
+        ]]);
+    }
+
+    // ------------------------------------------------------------- halaman
+
+    public function test_tamu_diarahkan_ke_login(): void
+    {
+        $this->get(route('pengaturan'))->assertRedirect(route('login'));
+    }
+
+    public function test_halaman_tampil_dengan_tautan_nav_aktif(): void
+    {
+        $html = $this->actingAs(User::factory()->create())->get(route('pengaturan'))
+            ->assertOk()
+            ->assertSee('Akun Gmail')
+            ->assertSee('Model AI')
+            ->assertSee('Mode demo:')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Pengaturan\s*<\/a>/', $html);
+    }
+
+    public function test_halaman_tidak_memanggil_jaringan_llm_dan_tidak_menampilkan_kunci(): void
+    {
+        Http::fake();
+
+        $this->actingAs(User::factory()->create())->get(route('pengaturan'))
+            ->assertOk()
+            ->assertSee('qwen3:14b')
+            ->assertSee('kunci API terisi')
+            ->assertDontSee(self::KEY);
+
+        Http::assertNothingSent();
+    }
+
+    // ------------------------------------------------------------- Gmail
+
+    public function test_status_awal_belum_terhubung(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(GmailConnection::class)
+            ->assertSet('status', 'not_connected')
+            ->assertSee('Hubungkan Gmail')
+            ->assertDontSee('wire:poll', false);
+    }
+
+    public function test_hubungkan_menunggu_lalu_terhubung(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(GmailConnection::class)
+            ->call('connect')
+            ->assertSet('authUrl', 'https://gmail-auth.invalid/authorize')
+            ->assertSee('Buka halaman login Google')
+            ->assertSee('wire:poll.2s="refreshStatus"', false);
+
+        $this->travel(5)->seconds();
+
+        $component->call('refreshStatus')
+            ->assertSet('status', 'connected')
+            ->assertSet('waitingUntil', null)
+            ->assertSet('authUrl', null)
+            ->assertDontSee('wire:poll', false)
+            ->assertDontSee('Hubungkan Gmail');
+    }
+
+    public function test_menunggu_berhenti_setelah_batas_waktu(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->app->instance(AgentClient::class, new class () extends FakeAgentClient {
+            public function getGmailStatus(int $userId): array
+            {
+                return ['status' => 'not_connected'];
+            }
+        });
+
+        $component = Livewire::test(GmailConnection::class)->call('connect');
+        $this->travel(GmailConnection::WAIT_SECONDS + 1)->seconds();
+
+        $component->call('refreshStatus')
+            ->assertSet('status', 'not_connected')
+            ->assertSet('waitingUntil', null)
+            ->assertSee('Hubungkan Gmail');
+    }
+
+    public function test_status_gmail_per_pengguna(): void
+    {
+        $alice = User::factory()->create();
+        $this->actingAs($alice);
+        Livewire::test(GmailConnection::class)->call('connect');
+        $this->travel(5)->seconds();
+
+        $this->actingAs(User::factory()->create());
+        Livewire::test(GmailConnection::class)->assertSet('status', 'not_connected');
+
+        $this->actingAs($alice);
+        Livewire::test(GmailConnection::class)->assertSet('status', 'connected');
+    }
+
+    public function test_agen_tidak_bisa_dihubungi_menampilkan_pesan(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->app->instance(AgentClient::class, new UnreachableAgentClient());
+
+        Livewire::test(GmailConnection::class)
+            ->assertSet('status', null)
+            ->assertSee('Agen sedang tidak bisa dihubungi')
+            ->call('connect')
+            ->assertSet('waitingUntil', null)
+            ->assertSet('authUrl', null);
+    }
+
+    public function test_hubungkan_dibatasi_frekuensinya(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $component = Livewire::test(GmailConnection::class);
+
+        for ($i = 0; $i < GmailConnection::RATE_LIMIT; $i++) {
+            $component->call('connect');
+        }
+
+        $component->set('authUrl', null)->call('connect')
+            ->assertSet('authUrl', null)
+            ->assertSee('Terlalu sering mencoba');
+    }
+
+    // ------------------------------------------------------------- LLM
+
+    public function test_periksa_koneksi_per_provider(): void
+    {
+        Http::fake([
+            'llm.kampus.test/*' => Http::response(['data' => []], 200),
+            '127.0.0.1:11434/*' => fn () => throw new ConnectionException('mati'),
+        ]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)
+            ->assertSee('Belum diperiksa')
+            ->call('check')
+            ->assertSet('results.senopati.reason', 'ok')
+            ->assertSet('results.ollama.reason', 'koneksi_gagal')
+            ->assertSee('Terhubung')
+            ->assertSee('Tidak bisa dihubungi')
+            ->assertDontSee(self::KEY);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://llm.kampus.test/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer ' . self::KEY)
+            && $request->method() === 'GET');
+    }
+
+    public function test_ollama_diperiksa_tanpa_kunci(): void
+    {
+        Http::fake(['*' => Http::response(['data' => []], 200)]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)->call('check')
+            ->assertSet('results.ollama.reason', 'ok');
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:11434/v1/models'
+            && ! $request->hasHeader('Authorization'));
+    }
+
+    public function test_kunci_ditolak_dan_kunci_kosong(): void
+    {
+        Http::fake(['llm.kampus.test/*' => Http::response([], 401)]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)->call('check')
+            ->assertSet('results.senopati.reason', 'kunci_ditolak')
+            ->assertSee('Kunci API ditolak');
+
+        config(['services.llm.senopati.api_key' => '']);
+        Http::fake();
+        Livewire::test(LlmStatus::class)->call('check')
+            ->assertSet('results.senopati.reason', 'kunci_kosong');
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'llm.kampus.test'));
+    }
+
+    // ------------------------------------------------------------- batch
+
+    public function test_mulai_batch_tanpa_gmail_menautkan_ke_pengaturan(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->app->instance(AgentClient::class, new UnreachableAgentClient('gmail_not_connected'));
+
+        Livewire::test(BatchIndex::class)
+            ->call('start')
+            ->assertSet('errorCode', 'gmail_not_connected')
+            ->assertSee('Gmail belum terhubung')
+            ->assertSee(route('pengaturan'));
+    }
+
+    public function test_galat_lain_tidak_menautkan_ke_pengaturan(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->app->instance(AgentClient::class, new UnreachableAgentClient());
+
+        Livewire::test(BatchIndex::class)
+            ->call('start')
+            ->assertSet('errorCode', 'agent_unavailable')
+            ->assertDontSee('Buka Pengaturan');
+    }
+}

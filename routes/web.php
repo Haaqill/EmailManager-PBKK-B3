@@ -4,6 +4,7 @@ use App\Http\Controllers\BatchController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChatHistoryController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SettingsController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -27,6 +28,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->whereNumber('batch')
         ->can('view', 'batch')
         ->name('batch.show');
+
+    Route::get('/pengaturan', [SettingsController::class, 'index'])->name('pengaturan');
 });
 
 Route::middleware('auth')->group(function () {

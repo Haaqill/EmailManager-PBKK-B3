@@ -42,3 +42,6 @@ Route::middleware('auth')->group(function () {
 });
 
 require __DIR__.'/auth.php';
+
+// Harus paling akhir: semua URL yang tidak dikenal mendapat halaman 404 aplikasi.
+Route::fallback(fn () => response()->view('errors.404', [], 404));

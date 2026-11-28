@@ -103,8 +103,10 @@ class ChatPageTest extends TestCase
             ->call('deleteSession', $session->id)
             ->assertRedirect(route('chat'));
 
-        $this->assertDatabaseMissing('chat_sessions', ['id' => $session->id]);
-        $this->assertSame(0, ChatMessage::count());
+        // Soft delete: sesi bisa dipulihkan dari Riwayat; dihapus permanen oleh model:prune.
+        $this->assertSoftDeleted('chat_sessions', ['id' => $session->id]);
+        $this->assertSame(2, ChatMessage::count());
+        $this->get(route('chat.show', $session->id))->assertNotFound();
     }
 
     public function test_hapus_sesi_milik_orang_lain_ditolak(): void

@@ -39,6 +39,12 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/riwayat', [ChatHistoryController::class, 'index'])->name('riwayat.index');
     Route::get('/riwayat/{chatSession}', [ChatHistoryController::class, 'show'])->name('riwayat.show');
+    Route::delete('/riwayat/{chatSession}', [ChatHistoryController::class, 'destroy'])
+        ->whereNumber('chatSession')
+        ->name('riwayat.destroy');
+    Route::patch('/riwayat/{chatSession}/pulihkan', [ChatHistoryController::class, 'restore'])
+        ->whereNumber('chatSession')
+        ->name('riwayat.restore');
 });
 
 require __DIR__.'/auth.php';

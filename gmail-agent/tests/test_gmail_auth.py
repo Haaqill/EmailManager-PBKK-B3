@@ -10,6 +10,14 @@ from app.gmail.factory import GmailConfigError, gmail_backend, make_gmail_client
 from app.gmail.mock_client import MockGmailAPIClient
 
 
+@pytest.fixture(autouse=True)
+def _tanpa_env_lokal(monkeypatch):
+    """Pemilihan backend tidak boleh bergantung pada gmail-agent/.env milik pengembang."""
+    monkeypatch.delenv("GMAIL_BACKEND", raising=False)
+    monkeypatch.setattr("app.gmail.factory.dotenv_values", lambda *_a, **_k: {})
+    monkeypatch.setattr("app.gmail.factory._DOTENV_ONLY_KEYS", frozenset())
+
+
 def test_oauth_uses_minimal_required_scope_and_local_keyring():
     assert auth.SCOPES == ["https://www.googleapis.com/auth/gmail.modify"]
     assert auth.KEYRING_SERVICE == "gmail-inbox-manager"

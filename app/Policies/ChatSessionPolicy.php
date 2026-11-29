@@ -6,7 +6,7 @@ use App\Models\ChatSession;
 use App\Models\User;
 
 /**
- * Sesi chat hanya boleh dilihat dan dihapus pemiliknya.
+ * Sesi chat hanya boleh dilihat, dihapus, dan dipulihkan pemiliknya.
  * Ditemukan otomatis oleh Laravel (konvensi nama App\Policies\{Model}Policy).
  */
 class ChatSessionPolicy
@@ -17,6 +17,11 @@ class ChatSessionPolicy
     }
 
     public function delete(User $user, ChatSession $session): bool
+    {
+        return $user->id === $session->user_id;
+    }
+
+    public function restore(User $user, ChatSession $session): bool
     {
         return $user->id === $session->user_id;
     }

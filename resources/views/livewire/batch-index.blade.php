@@ -38,7 +38,12 @@
         @endif
 
         @if ($errorMessage)
-            <p role="alert" class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{{ $errorMessage }}</p>
+            <p role="alert" class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {{ $errorMessage }}
+                @if ($errorCode === 'gmail_not_connected')
+                    <a href="{{ route('pengaturan') }}" class="font-medium underline hover:text-red-900 {{ $focus }}">Buka Pengaturan</a>
+                @endif
+            </p>
         @endif
     </section>
 

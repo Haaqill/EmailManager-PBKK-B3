@@ -103,8 +103,10 @@ class ChatPageTest extends TestCase
             ->call('deleteSession', $session->id)
             ->assertRedirect(route('chat'));
 
-        $this->assertDatabaseMissing('chat_sessions', ['id' => $session->id]);
-        $this->assertSame(0, ChatMessage::count());
+        // Soft delete: sesi bisa dipulihkan dari Riwayat; dihapus permanen oleh model:prune.
+        $this->assertSoftDeleted('chat_sessions', ['id' => $session->id]);
+        $this->assertSame(2, ChatMessage::count());
+        $this->get(route('chat.show', $session->id))->assertNotFound();
     }
 
     public function test_hapus_sesi_milik_orang_lain_ditolak(): void
@@ -129,14 +131,12 @@ class ChatPageTest extends TestCase
         Livewire::test(SessionSidebar::class, ['activeId' => $other->id])->assertForbidden();
     }
 
-    public function test_item_nav_segera_bukan_tautan(): void
+    public function test_semua_item_nav_berupa_tautan(): void
     {
         $html = $this->actingAs(User::factory()->create())->get(route('chat'))->assertOk()->getContent();
 
-        // Pengaturan, di sidebar desktop dan drawer mobile. Batch sudah berupa tautan.
-        $this->assertSame(2, substr_count($html, 'aria-disabled="true" data-nav-soon'));
-        $this->assertSame(2, substr_count($html, '>Segera</span>'));
-        $this->assertDoesNotMatchRegularExpression('/<a\b[^>]*>\s*Pengaturan\s*<\/a>/', $html);
+        $this->assertSame(0, substr_count($html, 'data-nav-soon'));
+        $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/pengaturan"[^>]*>\s*Pengaturan\s*<\/a>/', $html);
         $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/batch"[^>]*>\s*Batch\s*<\/a>/', $html);
         $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Obrolan\s*<\/a>/', $html);
     }

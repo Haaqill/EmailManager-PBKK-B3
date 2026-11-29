@@ -562,13 +562,13 @@ class BatchPageTest extends TestCase
         $this->actingAs($user)->get(route('batch'))->assertOk()->assertDontSee('Mode demo:');
     }
 
-    public function test_nav_batch_tautan_dan_pengaturan_tetap_segera(): void
+    public function test_nav_batch_dan_pengaturan_berupa_tautan(): void
     {
         $html = $this->actingAs(User::factory()->create())->get(route('batch'))->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Batch\s*<\/a>/', $html);
-        $this->assertSame(2, substr_count($html, 'aria-disabled="true" data-nav-soon'));
-        $this->assertDoesNotMatchRegularExpression('/<a\b[^>]*>\s*Pengaturan\s*<\/a>/', $html);
+        $this->assertSame(0, substr_count($html, 'data-nav-soon'));
+        $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/pengaturan"[^>]*>\s*Pengaturan\s*<\/a>/', $html);
     }
 
     // ------------------------------------------------------------- seeder

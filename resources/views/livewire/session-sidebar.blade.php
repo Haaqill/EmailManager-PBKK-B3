@@ -22,7 +22,7 @@
                     </a>
                     <button type="button"
                             wire:click="deleteSession({{ $session->id }})"
-                            wire:confirm="Hapus obrolan ini? Semua pesannya ikut terhapus."
+                            wire:confirm="Hapus obrolan ini? Anda masih bisa memulihkannya dari Riwayat selama {{ \App\Models\ChatSession::RETENTION_DAYS }} hari."
                             class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-700 {{ $focus }}">
                         <span class="sr-only">Hapus obrolan “{{ $session->title ?: 'Tanpa judul' }}”</span>
                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">

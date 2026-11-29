@@ -29,6 +29,9 @@ class BatchIndex extends Component
 
     public ?string $errorMessage = null;
 
+    /** Kode galat agen terakhir, mis. gmail_not_connected (untuk tautan ke Pengaturan). */
+    public ?string $errorCode = null;
+
     public function start(AgentClient $agent): void
     {
         $max = (int) config('agent.max_threads', 10);
@@ -42,6 +45,7 @@ class BatchIndex extends Component
             ],
         );
         $this->errorMessage = null;
+        $this->errorCode = null;
 
         $userId = (int) auth()->id();
         $key = 'batch-start:' . $userId;
@@ -66,6 +70,7 @@ class BatchIndex extends Component
             } catch (AgentUnavailable|InvalidAgentPayload $exception) {
                 $code = $exception instanceof AgentUnavailable ? $exception->safeCode() : 'invalid_agent_payload';
                 $this->errorMessage = Batch::agentError($code)['message'];
+                $this->errorCode = $code;
 
                 return null;
             }

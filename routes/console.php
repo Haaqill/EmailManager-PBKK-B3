@@ -4,6 +4,7 @@ use App\Enums\BatchStatus;
 use App\Jobs\RunBatchOperationJob;
 use App\Jobs\SyncBatchStatusJob;
 use App\Models\Batch;
+use App\Models\ChatSession;
 use Illuminate\Foundation\DevCommands;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -28,6 +29,9 @@ Schedule::call(function (): void {
 })->name('batch:queue-operations')->everyTwoSeconds();
 
 Schedule::command('batches:prune-review-data')->hourly();
+
+// Sesi obrolan yang dihapus pengguna lebih dari ChatSession::RETENTION_DAYS hari lalu dihapus permanen.
+Schedule::command('model:prune', ['--model' => [ChatSession::class]])->daily();
 
 DevCommands::artisan('queue:work --sleep=1 --timeout=' . Batch::WORKER_TIMEOUT . ' --tries=1', 'queue');
 DevCommands::artisan('schedule:work', 'scheduler');

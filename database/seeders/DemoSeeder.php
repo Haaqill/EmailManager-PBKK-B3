@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use RuntimeException;
@@ -31,6 +32,10 @@ class DemoSeeder extends Seeder
         $user->name = $user->name ?: 'Akun Demo';
         $user->password = self::PASSWORD;
         // Rute /chat dan /batch memakai middleware verified (berlaku bila User memakai MustVerifyEmail).
-        $user->forceFill(['email_verified_at' => $user->email_verified_at ?? now()])->save();
+        // Akun demo admin agar /admin bisa didemokan.
+        $user->forceFill([
+            'email_verified_at' => $user->email_verified_at ?? now(),
+            'role' => UserRole::Admin,
+        ])->save();
     }
 }

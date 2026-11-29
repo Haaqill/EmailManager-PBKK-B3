@@ -9,9 +9,11 @@ use App\Services\Agent\AgentClient;
 use App\Services\Agent\FakeAgentClient;
 use App\Services\Agent\HttpAgentClient;
 use App\Services\Llm\LlmClient;
+use App\Services\Llm\LlmHealth;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
 
@@ -23,6 +25,11 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(LlmClient::class, fn ($app) => new LlmClient(
+            $app->make(HttpFactory::class),
+            (array) config('services.llm', []),
+        ));
+
+        $this->app->bind(LlmHealth::class, fn ($app) => new LlmHealth(
             $app->make(HttpFactory::class),
             (array) config('services.llm', []),
         ));
@@ -55,5 +62,7 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         Model::preventLazyLoading(! $this->app->isProduction());
+
+        Gate::define('admin', fn (User $user): bool => $user->isAdmin());
     }
 }

@@ -648,3 +648,51 @@ def test_api_client_retries_transient_errors_and_fails_fatally(monkeypatch):
     with pytest.raises(FatalToolError, match="3 percobaan"):
         client._execute(_Request(always_fails))
     assert attempts["count"] == 3
+
+
+@pytest.mark.parametrize("exc", [
+    ConnectionAbortedError(10053, "connection aborted"),
+    ConnectionResetError(10054, "connection reset"),
+    TimeoutError("timed out"),
+])
+def test_api_client_mengulang_sambungan_putus_untuk_request_idempoten(monkeypatch, exc):
+    monkeypatch.setattr(gmail_client._execute_with_retry.retry, "wait", wait_none())
+    client = GmailAPIClient(service=_FakeService(_api_thread()))
+    attempts = {"count": 0}
+
+    def putus_sekali():
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise exc
+        return {"ok": True}
+
+    assert client._execute(_Request(putus_sekali)) == {"ok": True}
+    assert attempts["count"] == 2
+
+
+def test_api_client_tidak_mengulang_pembuatan_saat_sambungan_putus(monkeypatch):
+    monkeypatch.setattr(gmail_client._execute_once_with_http_retry.retry, "wait", wait_none())
+    client = GmailAPIClient(service=_FakeService(_api_thread()))
+    attempts = {"count": 0}
+
+    def putus():
+        attempts["count"] += 1
+        raise ConnectionAbortedError(10053, "connection aborted")
+
+    with pytest.raises(ConnectionAbortedError):
+        client._execute(_Request(putus), idempotent=False)
+    assert attempts["count"] == 1
+
+
+def test_api_client_sambungan_putus_terus_menerus_berhenti_setelah_tiga_kali(monkeypatch):
+    monkeypatch.setattr(gmail_client._execute_with_retry.retry, "wait", wait_none())
+    client = GmailAPIClient(service=_FakeService(_api_thread()))
+    attempts = {"count": 0}
+
+    def selalu_putus():
+        attempts["count"] += 1
+        raise ConnectionResetError(10054, "connection reset")
+
+    with pytest.raises(ConnectionResetError):
+        client._execute(_Request(selalu_putus))
+    assert attempts["count"] == 3

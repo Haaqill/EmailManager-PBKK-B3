@@ -16,6 +16,7 @@ class ChatMessage extends Model
         'role',
         'content',
         'tool_call_id',
+        'batch_id',
         'model',
         'prompt_tokens',
         'completion_tokens',
@@ -28,6 +29,7 @@ class ChatMessage extends Model
             'prompt_tokens' => 'integer',
             'completion_tokens' => 'integer',
             'latency_ms' => 'integer',
+            'batch_id' => 'integer',
         ];
     }
 
@@ -44,6 +46,12 @@ class ChatMessage extends Model
     public function chatSession(): BelongsTo
     {
         return $this->belongsTo(ChatSession::class);
+    }
+
+    // Batch yang dimulai lewat tool Obrolan pada pesan ini (opsional)
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(Batch::class);
     }
 
     // ChatMessage memiliki banyak ToolExecutionLog (polymorphic, prefix 'loggable')

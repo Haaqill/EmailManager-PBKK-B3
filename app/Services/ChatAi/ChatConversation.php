@@ -50,10 +50,10 @@ class ChatConversation
      *
      * @return list<array{role: string, content: string}>
      */
-    public function buildMessagesFromHistory(ChatSession $session): array
+    public function buildMessagesFromHistory(ChatSession $session, bool $withTools = false): array
     {
         return [
-            ['role' => 'system', 'content' => LlmClient::SYSTEM_PROMPT],
+            ['role' => 'system', 'content' => $withTools ? LlmClient::SYSTEM_PROMPT_WITH_TOOLS : LlmClient::SYSTEM_PROMPT],
             ...$this->history($session),
         ];
     }
@@ -103,14 +103,16 @@ class ChatConversation
     }
 
     /**
-     * Simpan jawaban assistant beserta model, token, dan latensi.
+     * Simpan jawaban assistant beserta model, token, dan latensi. $batchId menautkan kartu
+     * batch yang dimulai lewat tool pada pesan ini.
      */
-    public function storeReply(ChatSession $session, LlmResult $result): ChatMessage
+    public function storeReply(ChatSession $session, LlmResult $result, ?int $batchId = null): ChatMessage
     {
-        return DB::transaction(function () use ($session, $result) {
+        return DB::transaction(function () use ($session, $result, $batchId) {
             $reply = $session->messages()->create([
                 'role' => 'assistant',
                 'content' => $result->content,
+                'batch_id' => $batchId,
                 'model' => $result->model,
                 'prompt_tokens' => $result->promptTokens,
                 'completion_tokens' => $result->completionTokens,

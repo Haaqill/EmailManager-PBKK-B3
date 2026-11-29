@@ -26,13 +26,22 @@
                             </p>
                         @endif
                     </div>
+                    @if ($message->batch_id)
+                        <div wire:key="kartu-batch-{{ $message->batch_id }}" class="rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4">
+                            <p class="mb-3 text-xs text-slate-500">
+                                Proses email #{{ $message->batch_id }} ·
+                                <a href="{{ route('batch.show', $message->batch_id) }}" class="font-medium text-indigo-700 underline hover:text-indigo-600 {{ $focus }}">buka di halaman Proses email</a>
+                            </p>
+                            <livewire:batch-run :batch-id="$message->batch_id" :key="'batch-run-' . $message->batch_id" />
+                        </div>
+                    @endif
                 @endif
             @empty
                 <div wire:loading.remove wire:target="sendMessage" class="mx-auto max-w-md py-10 text-center">
                     <p class="font-medium text-slate-800">Mulai obrolan baru</p>
                     <p class="mt-1 text-sm text-slate-500">
-                        Asisten belum bisa membaca inbox Anda. Tempel teks email bila ingin dibantu merangkum,
-                        mengategorikan, atau menyusun draf balasan.
+                        Minta "proses 5 email terbaru" untuk meninjau usulan aksi di sini, atau tempel teks email
+                        bila ingin dibantu merangkum, mengategorikan, atau menyusun draf balasan.
                     </p>
                 </div>
             @endforelse

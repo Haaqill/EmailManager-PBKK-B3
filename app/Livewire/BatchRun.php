@@ -192,7 +192,9 @@ class BatchRun extends Component
     public function render(): View
     {
         $batch = $this->batch;
-        $items = $batch->items;
+        $items = $batch->status === BatchStatus::AwaitingReview
+            ? $batch->items->sortBy(fn (BatchPlanItem $i) => self::confidenceRank($i) . '|' . $i->item_id)->values()
+            : $batch->items;
         $approved = $items->where('decision', PlanDecision::Approve);
         $this->localReviewRevision = $batch->status === BatchStatus::AwaitingReview
             && $batch->pending_operation === null && ! $batch->isReconciling() ? $this->reviewRevision($batch) : null;
@@ -219,6 +221,13 @@ class BatchRun extends Component
                 'Dipindahkan ke Sampah' => $approved->where('action', PlanAction::Trash)->count(),
             ]),
             'safeCount' => $items->filter(fn (BatchPlanItem $i) => $this->isSafe($i))->count(),
+            'confidenceCounts' => array_filter([
+                'tinggi' => $items->filter(fn (BatchPlanItem $i) => self::confidence($i) === PlanConfidence::Tinggi)->count(),
+                'sedang' => $items->filter(fn (BatchPlanItem $i) => self::confidence($i) === PlanConfidence::Sedang)->count(),
+                'rendah' => $items->filter(fn (BatchPlanItem $i) => self::confidence($i) === PlanConfidence::Rendah)->count(),
+                'tanpa nilai' => $items->filter(fn (BatchPlanItem $i) => self::confidence($i) === null)->count(),
+            ]),
+            'checkCount' => $items->filter(fn (BatchPlanItem $i) => self::needsCheck($i))->count(),
             'resultCounts' => [
                 'Berhasil' => $items->where('result_status', 'ok')->count(),
                 'Gagal' => $items->where('result_status', 'failed')->count(),
@@ -333,6 +342,31 @@ class BatchRun extends Component
     private function needsAttention(BatchPlanItem $item): bool
     {
         return $this->needsConfirmation($item) || ! empty($item->review_data['warnings'] ?? []);
+    }
+
+    public static function confidence(BatchPlanItem $item): ?PlanConfidence
+    {
+        return PlanConfidence::tryFrom((string) ($item->review_data['confidence'] ?? ''));
+    }
+
+    /**
+     * "Perlu dicek": keyakinan model bukan tinggi (termasuk tanpa nilai). Hanya sorotan;
+     * semua item tetap butuh persetujuan.
+     */
+    public static function needsCheck(BatchPlanItem $item): bool
+    {
+        return self::confidence($item) !== PlanConfidence::Tinggi;
+    }
+
+    /** Urutan review: rendah, tanpa nilai, sedang, lalu tinggi. */
+    private static function confidenceRank(BatchPlanItem $item): int
+    {
+        return match (self::confidence($item)) {
+            PlanConfidence::Rendah => 0,
+            null => 1,
+            PlanConfidence::Sedang => 2,
+            PlanConfidence::Tinggi => 3,
+        };
     }
 
     private function isSafe(BatchPlanItem $item): bool

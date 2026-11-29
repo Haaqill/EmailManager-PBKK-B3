@@ -14,6 +14,17 @@
             <strong class="font-semibold text-amber-800">{{ $attention }} butuh perhatian</strong> (berperingatan atau dipindahkan ke Sampah).
         @endif
     </p>
+    @if ($confidenceCounts !== [])
+        <p class="mt-1 text-sm text-slate-600" data-ringkasan-keyakinan>
+            Keyakinan model:
+            @foreach ($confidenceCounts as $level => $count)
+                {{ $count }} {{ $level }}@if (! $loop->last),@else.@endif
+            @endforeach
+            @if ($checkCount > 0)
+                <strong class="font-semibold text-amber-800">{{ $checkCount }} perlu dicek</strong>, ditampilkan paling atas.
+            @endif
+        </p>
+    @endif
     <ul class="mt-3 list-disc space-y-1 pl-5 text-xs text-slate-500">
         <li>Belum ada yang dijalankan. Item yang tidak Anda setujui tidak akan dijalankan.</li>
         <li>Draf balasan hanya dibuat di Gmail, tidak dikirim. Menyetujui item berarti menyetujui seluruh aksinya.</li>

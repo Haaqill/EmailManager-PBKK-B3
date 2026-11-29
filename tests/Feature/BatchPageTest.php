@@ -343,16 +343,42 @@ class BatchPageTest extends TestCase
         $this->assertSame(BatchStatus::Executing, $batch->fresh()->status);
     }
 
-    public function test_eksekusi_tanpa_item_disetujui_ditolak(): void
+    public function test_eksekusi_tanpa_keputusan_apa_pun_ditolak(): void
     {
         $user = User::factory()->create();
         $batch = $this->reviewBatch($user);
 
         Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id])
-            ->call('setDecision', 'i_02', 'reject')
+            ->assertSee('Jalankan')
+            ->assertDontSee('Selesaikan tanpa aksi')
             ->call('execute')
             ->assertSet('errorMessage', 'Belum ada item yang disetujui.');
         $this->assertSame([], $this->agent->sent);
+    }
+
+    public function test_semua_ditolak_bisa_diselesaikan_tanpa_aksi(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $batch = $this->reviewBatch($user);
+
+        Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id])
+            ->call('rejectAll')
+            ->assertSee('Selesaikan tanpa aksi')
+            ->assertSee('Gmail tidak diubah')
+            ->call('execute')
+            ->assertSet('errorMessage', null);
+
+        $this->runOperation($batch);
+        $this->assertCount(1, $this->agent->sent);
+        $this->assertSame(['reject'], collect($this->agent->sent[0])->pluck('decision')->unique()->values()->all());
+
+        $this->travel(10)->seconds();
+        $done = app(BatchSyncService::class)->pull($this->agent, $batch->fresh());
+        $this->assertSame(BatchStatus::Done, $done->status);
+        $this->assertSame(0, $done->summary['approved']);
+        $this->assertSame(0, $done->summary['actions_ok']);
+        $this->assertSame(['rejected'], $done->items()->pluck('result_status')->unique()->values()->all());
     }
 
     public function test_klik_ganda_tidak_mengeksekusi_ulang(): void

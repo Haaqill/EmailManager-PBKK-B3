@@ -167,7 +167,9 @@ class BatchRun extends Component
 
                 return;
             }
-            if ($batch->items->where('decision', PlanDecision::Approve)->isEmpty()) {
+            // Semua ditolak tetap boleh diselesaikan: keputusan tolak dikirim ke agen, batch
+            // berakhir done tanpa mengubah Gmail, dan tidak lagi menghalangi batch baru.
+            if ($batch->items->where('decision', '!==', PlanDecision::Pending)->isEmpty()) {
                 $this->errorMessage = 'Belum ada item yang disetujui.';
 
                 return;

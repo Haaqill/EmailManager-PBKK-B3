@@ -406,7 +406,15 @@ class BatchManager:
                     )
                 else:
                     internal_decisions.append(
-                        ReviewDecision(thread_id=thread_id, status="approved")
+                        ReviewDecision(
+                            thread_id=thread_id,
+                            status="approved",
+                            # Sudah dicek di atas: item trash tanpa konfirmasi tidak sampai sini.
+                            confirmed_trash=bool(
+                                snapshot_item.requires_confirmation
+                                and decision.confirmed_trash
+                            ),
+                        )
                     )
 
             graph.resume(batch_id, internal_decisions)

@@ -103,13 +103,13 @@ def test_stability():
 def test_run_once_memakai_node_classify_dan_menilai_label():
     llm = MockLLM([
         _cls("t001", "Tugas", "Normal", "keep", "tinggi"),          # benar
-        _cls("t006", "Promosi", "Nanti", "archive", "rendah"),      # kategori salah (Spam)
+        _cls("t006", "Promosi", "Nanti", "archive", "rendah"),      # kategori dan aksi salah (Spam, trash)
         *[make_text_response("bukan tool")] * 3,                   # t007: gagal setelah koreksi
     ])
     recs = {r.thread_id: r for r in run_once(llm, DATASET, "eval-tes", ["t001", "t006", "t007"])}
 
     assert recs["t001"].both_ok and recs["t001"].level == "tinggi"
-    assert not recs["t006"].category_ok and recs["t006"].action_ok
+    assert not recs["t006"].category_ok and not recs["t006"].action_ok
     assert recs["t006"].level == "rendah"
     assert recs["t007"].classified is False and recs["t007"].is_injection is True
     assert llm.remaining == 0

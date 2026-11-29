@@ -243,6 +243,8 @@ Bentuk `decisions`:
   dijalankan** (default-deny); di report statusnya `skipped`.
 - `edited_draft_body` hanya untuk item `draft_reply` yang disetujui dan drafnya diubah pengguna
   (maks. 10.000 karakter).
+- Agen hanya mengusulkan `trash` untuk kategori Spam. Trash memindahkan thread ke Sampah Gmail
+  (`users.threads.trash`, bisa dipulihkan 30 hari), tidak pernah menghapus permanen.
 - `confirmed_trash: true` wajib untuk item `requires_confirmation` yang disetujui. Agen tidak
   menjalankan trash tanpa flag ini.
 - `execute` idempoten: panggilan ulang pada batch `executing`/`done` tidak mengeksekusi ulang.
@@ -277,3 +279,4 @@ Belum diambil:
 | 21 Nov 2026 | Tambah bagian 6 "Perintah Laravel → agen" (draf): empat operasi `AgentClient`, bentuk `decisions`, default-deny, `confirmed_trash`, idempotensi `execute`. |
 | 22 Nov 2026 | Bagian 7: diputuskan satu akun Gmail per user dan Laravel sebagai UI utama (Streamlit tetap untuk pengembangan). |
 | 23 Nov 2026 | Bagian 6 dikunci: autentikasi `AGENT_TOKEN` dan `X-User-Id`, endpoint batch dan auth, kode galat, timeout dan polling, perilaku saat agen restart (semua batch yang belum selesai menjadi `failed`, karena `pii_map` tidak disimpan), alur login Gmail. Cara menyalakan agen masih menunggu `native:build`. |
+| 28 Nov 2026 | Bagian 6g: agen mengusulkan `trash` hanya untuk Spam; trash berarti Sampah Gmail (bisa dipulihkan), bukan hapus permanen. Bentuk data tidak berubah. |

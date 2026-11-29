@@ -43,10 +43,16 @@ def test_demo_batch_semua_disetujui():
     decisions = rows_to_decisions(plan_to_rows(plan, peta), plan, peta)
     report = graph.resume("demo-1", decisions)
 
+    # Jalur ini (UI Streamlit) tidak punya konfirmasi Sampah: item trash disetujui tetapi
+    # tidak menyentuh Gmail sama sekali, termasuk label.
+    trash = {t for t, e in expected.items() if e.action == "trash"}
+    assert trash, "dataset perlu minimal satu item trash"
     assert report["approved"] == len(expected) and report["actions_failed"] == 0
-    assert report["per_tool"]["label_thread"]["ok"] == len(expected)
+    assert report["per_tool"]["label_thread"]["ok"] == len(expected) - len(trash)
+    assert "trash_thread" not in report["per_tool"]
     archived = {t for t, row in gmail._threads.items() if "INBOX" not in row.labels}
     assert archived == {t for t, e in expected.items() if e.action == "archive"}
+    assert all("TRASH" not in gmail._threads[t].labels for t in trash)
     assert sorted(x["thread_id"] for x in gmail.drafts) == sorted(t for t, e in expected.items() if e.needs_reply)
     prompts = str([c["messages"] for c in llm.calls])
     assert "sari.w@univ.ac.id" not in prompts and "0812-3456-7890" not in prompts

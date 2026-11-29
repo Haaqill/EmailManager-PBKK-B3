@@ -104,6 +104,12 @@ class GmailDraftResult(BaseModel):
     draft_id: str
 
 
+class GmailTrashResult(BaseModel):
+    """Hasil trash_thread."""
+
+    trashed: bool
+
+
 class GmailClient(Protocol):
     """Antarmuka klien Gmail. Diimplementasikan GmailAPIClient & Mock.
 
@@ -147,6 +153,11 @@ class GmailClient(Protocol):
 
     def archive(self, *, thread_id: str) -> GmailArchiveResult:
         """Hapus label INBOX."""
+        ...
+
+    def trash(self, *, thread_id: str) -> GmailTrashResult:
+        """Pindahkan thread ke Sampah Gmail (bisa dipulihkan 30 hari).
+        Tidak pernah menghapus permanen."""
         ...
 
     def create_draft(
@@ -224,6 +235,10 @@ class CreateDraftReplyArgs(_Args):
     body: str = Field(min_length=1)
 
 
+class TrashThreadArgs(_Args):
+    thread_id: str = _THREAD_ID
+
+
 # ══════════════════════════════════════════════════════════════════
 # Hasil tool (dikembalikan sebagai data ToolResult)
 # ══════════════════════════════════════════════════════════════════
@@ -249,3 +264,7 @@ class ArchiveThreadResult(BaseModel):
 
 class CreateDraftReplyResult(BaseModel):
     draft_id: str
+
+
+class TrashThreadResult(BaseModel):
+    trashed: bool

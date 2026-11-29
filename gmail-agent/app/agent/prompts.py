@@ -31,7 +31,7 @@ class ClassificationOutput(BaseModel):
     summary: str = Field(min_length=1, max_length=500)
     category: Category
     priority: Priority
-    action: Literal["keep", "archive"]   # trash: setelah MVP
+    action: Literal["keep", "archive", "trash"]   # trash hanya untuk Spam
     needs_reply: bool
     reason: str = Field(max_length=200)
     confidence: Annotated[
@@ -57,6 +57,12 @@ class ClassificationOutput(BaseModel):
         if isinstance(v, str) and v.strip().lower() in CONFIDENCE_LEVELS:
             return v.strip().lower()
         return None
+
+    @model_validator(mode="after")
+    def _trash_hanya_untuk_spam(self) -> "ClassificationOutput":
+        if self.action == "trash" and self.category != "Spam":
+            raise ValueError("action trash hanya boleh untuk kategori Spam")
+        return self
 
     @model_validator(mode="after")
     def _nanti_tidak_memerlukan_balasan(self) -> "ClassificationOutput":
@@ -120,7 +126,9 @@ submit_classification dengan:
   setelah tanggal itu. Normal: ada tindakan atau balasan, tetapi tenggatnya lebih dari 2 hari
   atau tidak disebut. Nanti: tidak ada tindakan atau balasan yang diperlukan.
   Promosi dan Spam selalu Nanti.
-- action: archive untuk Promosi, Spam, dan pengumuman yang tidak perlu tindakan; selain itu keep.
+- action: trash untuk Spam (dipindah ke Sampah, tetap menunggu konfirmasi pengguna);
+  archive untuk Promosi dan pengumuman yang tidak perlu tindakan; selain itu keep.
+  trash tidak boleh dipakai untuk kategori selain Spam.
 - needs_reply: true hanya jika pengirim jelas menunggu balasan dari pengguna.
 - reason: alasan singkat (maks. 200 karakter).
 - confidence: keyakinanmu terhadap category dan action yang kamu pilih.

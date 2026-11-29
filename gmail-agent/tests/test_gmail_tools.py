@@ -29,6 +29,7 @@ from app.gmail.schemas import (
 )
 from app.gmail.tools import (
     ALL_TOOLS_MVP,
+    TRASH_TOOL,
     archive_thread,
     create_draft_reply,
     fetch_thread,
@@ -558,16 +559,18 @@ def test_create_draft_reply_tidak_ada_raise_not_found(ctx):
 # ══════════════════════════════════════════════════════════════════
 
 
-def test_register_all_tools_mendaftarkan_lima_tool():
+def test_register_all_tools_mendaftarkan_lima_tool_dan_trash():
     register_all_tools()
     terdaftar = d.registered_tools()
-    assert terdaftar == set(ALL_TOOLS_MVP)
+    # trash_thread terdaftar, tetapi tidak ada di allowlist bawaan ALL_TOOLS_MVP.
+    assert terdaftar == set(ALL_TOOLS_MVP) | {TRASH_TOOL}
+    assert TRASH_TOOL not in ALL_TOOLS_MVP
 
 
 def test_register_all_tools_idempoten():
     register_all_tools()
     register_all_tools()  # tidak raise
-    assert len(d.registered_tools()) == 5
+    assert len(d.registered_tools()) == 6
 
 
 def test_integrasi_dispatch_scan_emails(ctx, thread_lengkap):
@@ -579,7 +582,7 @@ def test_integrasi_dispatch_scan_emails(ctx, thread_lengkap):
     assert hasil.data.threads[0].thread_id == "t1"
 
 def test_integrasi_dispatch_allowlist_memblokir_trash(ctx):
-    """MVP tidak mengizinkan trash_thread. Dispatcher harus menolak."""
+    """Allowlist bawaan tidak mengizinkan trash_thread walau sudah terdaftar."""
     register_all_tools()
     hasil = d.dispatch("trash_thread", {"thread_id": "t1"}, ctx)
     assert hasil.ok is False

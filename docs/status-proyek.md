@@ -81,7 +81,7 @@ Nomor fase mengikuti penamaan di kode dan komentar agen.
 | Tingkat confidence (`tinggi`/`sedang`/`rendah`) | Selesai | Penilaian diri LLM; **bukan gerbang keamanan**, hanya sorotan di UI. |
 | UI review Streamlit | Selesai | Tetap dipertahankan sebagai alat pengembangan; UI pengguna adalah Laravel. |
 | Status batch setelah agen restart | Belum | `MemorySaver` (memori proses): batch hilang tanpa jejak bila agen di-restart. Kontrak 6e: batch yang belum selesai harus dilaporkan `failed`, jadi registri batch perlu disimpan persisten. |
-| Aksi Sampah (`trash_thread`) | Belum | Tool belum ada ("setelah MVP"); `execute` mencatat Sampah sebagai gagal `NOT_ALLOWED`, padahal UI dan kontrak sudah mendukungnya. |
+| Aksi Sampah (`trash_thread`) | Selesai | Model hanya mengusulkan trash untuk Spam. `users.threads.trash` (bisa dipulihkan 30 hari), tidak pernah hapus permanen. Hanya dijalankan dengan `confirmed_trash`; di luar node execute tool ini tidak ada di allowlist. |
 | Token Gmail per user | Selesai | Keyring memakai entri `oauth-token:<user_id>`; CLI memakai ID bawaan `dev`. |
 | Evaluasi klasifikasi (`eval/`) | Selesai | Lihat bagian 5. |
 | Run terjadwal (Fase 3), embedding (Fase 4), metrik kebocoran PII (Fase 5) | Belum / sebagian | Disebut di kode sebagai fase berikutnya; embedding opsional dan belum tersedia. |
@@ -183,7 +183,6 @@ Bobot P15 terbesar ada pada build desktop (35%) dan UI responsif saat tool berja
 | Nilai Senopati di `.env.example` salah tempat (`LLM_SENOPATI_MODEL` berisi URL, `LLM_SENOPATI_KEY` berisi nama model) | Membingungkan saat setup baru | `.env.example` |
 | Confidence belum terkalibrasi; dataset 10 thread | Level tidak boleh dipakai untuk keputusan otomatis | bagian 5 |
 | Review tidak bisa dilanjutkan setelah agen restart | Pengguna harus memulai batch baru (diterima, kontrak 6e), karena `pii_map` tidak disimpan | `app/privacy/redact.py` |
-| Sampah belum bisa dijalankan | Usulan Sampah yang disetujui selalu gagal | `app/agent/graph.py` |
 | Token Gmail satu entri keyring | Belum memenuhi keputusan satu akun Gmail per user | `app/gmail/auth.py` |
 | Senopati hanya dari jaringan kampus | Uji pengguna di luar kampus perlu Ollama | `LLM_API_STYLE` di `gmail-agent/.env` |
 | Aturan kampus soal data pribadi belum terbit | Kebijakan data harus ditinjau ulang setelah aturan terbit | kontrak bagian 3c |

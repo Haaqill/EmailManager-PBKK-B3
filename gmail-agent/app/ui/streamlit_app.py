@@ -126,6 +126,7 @@ def _review(graph: InboxGraph, plan: list) -> None:
     pii_map = pii_map_for(batch_id)
     st.subheader(f"Rencana ({len(plan)} thread): periksa, edit, lalu jalankan")
     st.caption("Baris yang tidak dicentang ditolak: tidak ada label, arsip, maupun draft.")
+    st.caption("Aksi trash (Sampah) tidak dijalankan dari UI ini karena butuh konfirmasi per item; gunakan aplikasi Laravel.")
     table = st.data_editor(
         pd.DataFrame(plan_to_rows(plan, pii_map)),
         key=f"editor-{batch_id}",
@@ -136,7 +137,7 @@ def _review(graph: InboxGraph, plan: list) -> None:
             "setujui": st.column_config.CheckboxColumn("Setujui", width="small"),
             "kategori": st.column_config.SelectboxColumn("Kategori", options=list(get_args(Category)), required=True),
             "prioritas": st.column_config.SelectboxColumn("Prioritas", options=list(get_args(Priority)), required=True),
-            "aksi": st.column_config.SelectboxColumn("Aksi", options=["keep", "archive"], required=True),
+            "aksi": st.column_config.SelectboxColumn("Aksi", options=["keep", "archive", "trash"], required=True),
             "draft": st.column_config.TextColumn("Draft balasan", width="large"),
         },
     )

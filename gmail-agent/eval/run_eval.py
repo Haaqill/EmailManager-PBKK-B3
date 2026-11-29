@@ -28,7 +28,14 @@ from app.agent.graph import InboxGraph
 from app.contracts import LLMClient, LLMUnavailableError
 from app.gmail.mock_client import MockGmailAPIClient, load_dataset
 from app.privacy.redact import release_pii_map
-from eval.metrics import Record, compare, render_table, stability, summarize
+from eval.metrics import (
+    Record,
+    compare,
+    render_labels,
+    render_table,
+    stability,
+    summarize,
+)
 
 DEFAULT_DATASET = "eval/dataset.json"
 
@@ -119,6 +126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"--- putaran {i} ---\n{render_table(s)}\n")
         print("--- gabungan semua putaran ---")
     print(render_table(result["combined"]))
+    print(f"\n{render_labels(result['combined'])}")
     st = result["stability"]
     if st["threads"] is not None:
         print(f"\nstabilitas ({st['threads']} thread): level sama {st['same_level'] * 100:.0f}%, "

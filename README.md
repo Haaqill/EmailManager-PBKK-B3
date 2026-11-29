@@ -340,6 +340,9 @@ php artisan test
 vendor\bin\pint --preset psr12 --test
 ```
 
+`migrate:fresh` hanya untuk instalasi pertama karena menghapus seluruh data. Setelah menarik
+perubahan baru, cukup `php artisan migrate`.
+
 Pastikan `DB_CONNECTION=sqlite` di `.env`. Untuk menjalankan server lokal:
 
 ```powershell
@@ -347,6 +350,52 @@ php artisan serve
 ```
 
 Akun seeder: `demo@inbox-manager.test` / `password`.
+
+### Menjalankan bersama agen Python
+
+Halaman `/batch` memakai agen tiruan selama `AGENT_DRIVER=fake` (bawaan). Untuk memakai agen
+sungguhan, jalankan tiga hal: server agen, server Laravel, dan worker queue beserta scheduler.
+
+1. Buat satu token acak (minimal 32 karakter) dan isi **sama persis** di kedua `.env`:
+
+   ```dotenv
+   # .env (root, Laravel)
+   AGENT_DRIVER=http
+   AGENT_URL=http://127.0.0.1:8765
+   AGENT_TOKEN=<token>
+
+   # gmail-agent/.env
+   AGENT_TOKEN=<token>
+   AGENT_PORT=8765
+   GMAIL_BACKEND=mock        # gmail = akun Gmail sungguhan
+   LLM_BACKEND=mock          # campus = Senopati
+   ```
+
+   Atur `AGENT_DRIVER` di `.env`, bukan sebagai variabel terminal: `php artisan serve` tidak
+   meneruskan variabel terminal ke servernya, sehingga web dan worker bisa memakai driver yang
+   berbeda dan batch gagal dengan "Batch ini tidak lagi tersedia di agen".
+
+2. Terminal 1, server agen (hanya mendengar di `127.0.0.1`):
+
+   ```powershell
+   cd gmail-agent
+   .venv\Scripts\Activate.ps1
+   python -m app.server
+   ```
+
+3. Terminal 2, Laravel beserta worker queue dan scheduler:
+
+   ```powershell
+   php artisan config:clear
+   composer run dev
+   ```
+
+   Tanpa worker queue, batch berhenti di status "Antre".
+
+4. Buka `/batch`. Spanduk "Mode demo" tidak tampil bila driver `http` aktif.
+
+Agen yang di-restart menandai batch yang belum selesai sebagai gagal (kontrak bagian 6e); mulai
+batch baru setelahnya.
 
 ## Anggota kelompok
 

@@ -65,6 +65,7 @@ class _BatchRuntime:
     item_to_thread: dict[str, str] = field(default_factory=dict)
     thread_to_item: dict[str, str] = field(default_factory=dict)
     plan_by_item: dict[str, InboxPlanItem] = field(default_factory=dict)
+    models: list[dict[str, Any]] = field(default_factory=list)
 
 
 class BatchManager:
@@ -130,8 +131,11 @@ class BatchManager:
         status = record["status"]
         plan = None
         report = None
+        models: list[dict[str, Any]] = []
         with self._lock:
             runtime = self._runtimes.get(batch_id)
+            if runtime is not None:
+                models = list(runtime.models)
             if status == "awaiting_review" and runtime is not None:
                 if runtime.plan_snapshot is not None:
                     plan = runtime.plan_snapshot.model_dump(mode="json")
@@ -141,13 +145,16 @@ class BatchManager:
         ):
             report = self.registry.build_report(batch_id)
 
-        return {
+        payload = {
             "batch_id": batch_id,
             "status": status,
             "filters": {"max_results": record["max_results"]},
             "plan": plan,
             "report": report,
         }
+        if models:
+            payload["models"] = models
+        return payload
 
     def execute(
         self, batch_id: str, user_id: str, request: ExecuteBatchRequest
@@ -298,6 +305,7 @@ class BatchManager:
             runtime.graph = graph
             plan = graph.start(batch_id, max_results)
             self._ensure_not_cancelled(runtime)
+            runtime.models = list(getattr(llm, "used_models", []))
 
             raw_threads = {}
             for item in plan:

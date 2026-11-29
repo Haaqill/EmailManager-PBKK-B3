@@ -107,6 +107,11 @@ class BatchSyncService
             if ($planVersion !== null) {
                 $batch->plan_version = $planVersion;
             }
+            // Agen hanya mengirim models selama batch ada di memorinya; nilai lama dipertahankan.
+            $models = $this->llmModels($payload['models'] ?? null);
+            if ($models !== []) {
+                $batch->llm_models = $models;
+            }
             if ($status->isFinished()) {
                 $batch->summary = $this->numericSummary($payload['report']['summary'] ?? null);
                 $batch->finished_at ??= now();
@@ -273,6 +278,30 @@ class BatchSyncService
             'archived' => (bool) ($applied['archived'] ?? false),
             'draft_id' => is_string($applied['draft_id'] ?? null) ? $applied['draft_id'] : null,
         ];
+    }
+
+    /**
+     * Hanya nama provider, nama model, dan penanda cadangan yang disimpan. Entri yang
+     * bentuknya tidak dikenal diabaikan: info ini tidak boleh menggagalkan sinkronisasi.
+     *
+     * @return list<array{provider: string, model: string, fallback: bool}>
+     */
+    private function llmModels(mixed $models): array
+    {
+        $out = [];
+        foreach (is_array($models) ? $models : [] as $model) {
+            $provider = $model['provider'] ?? null;
+            $name = $model['model'] ?? null;
+            if (is_string($provider) && is_string($name) && $provider !== '' && $name !== '') {
+                $out[] = [
+                    'provider' => mb_substr($provider, 0, 32),
+                    'model' => mb_substr($name, 0, 100),
+                    'fallback' => ($model['fallback'] ?? false) === true,
+                ];
+            }
+        }
+
+        return array_slice($out, 0, 5);
     }
 
     /**

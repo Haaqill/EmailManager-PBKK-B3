@@ -117,11 +117,17 @@ class CampusLLM:
         max_corrections: int = 2,
         wait: Any = None,
         sleep: Callable[[float], None] = time.sleep,
+        provider: str = "campus",
+        retry_on_timeout: bool = True,
     ) -> None:
         cfg = config or get_config()
         if cfg.llm_api_style != "openai":
             raise ConfigError("CampusLLM hanya mendukung LLM_API_STYLE=openai.")
         self._config = cfg
+        self.provider = provider
+        # False bila ada provider cadangan: lebih baik pindah daripada menunggu timeout berulang.
+        self._retry_on_timeout = retry_on_timeout
+        self._used: dict[tuple[str, str], None] = {}
         self._endpoint = LLMConfig(
             base_url=cfg.llm_base_url, api_key=cfg.llm_api_key, model=cfg.llm_model,
             timeout_s=cfg.llm_timeout_s,
@@ -138,6 +144,11 @@ class CampusLLM:
         self._sleep = sleep
 
     # ------------------------------------------------------------------ API
+    @property
+    def used_models(self) -> list[dict[str, Any]]:
+        """Model yang benar-benar menjawab, untuk ditampilkan ke pengguna."""
+        return [{"provider": p, "model": m, "fallback": False} for p, m in self._used]
+
     def call_llm(
         self, messages: list[dict], tools: list[dict] | None = None
     ) -> LLMResponse:
@@ -165,6 +176,7 @@ class CampusLLM:
                 ]
                 continue
             content, tool_calls = response
+            self._used[(self.provider, model)] = None
             return LLMResponse(
                 content=content,
                 tool_calls=tool_calls,
@@ -182,6 +194,11 @@ class CampusLLM:
         raise AssertionError("tidak tercapai")  # pragma: no cover
 
     # ------------------------------------------------------------ internal
+    def _should_retry(self, exc: BaseException) -> bool:
+        if not self._retry_on_timeout and isinstance(exc, LLMHTTPError) and exc.timed_out:
+            return False
+        return _retryable(exc)
+
     def _post(self, messages: list[dict], tools: list[dict] | None, totals: dict) -> dict:
         """Satu permintaan dengan retry untuk server mati. Menjumlahkan usage."""
         attempts = 0
@@ -191,7 +208,7 @@ class CampusLLM:
                 stop=stop_after_attempt(self._max_retries + 1),
                 wait=self._wait,
                 sleep=self._sleep,
-                retry=retry_if_exception(_retryable),
+                retry=retry_if_exception(self._should_retry),
                 reraise=False,
             ):
                 with attempt:

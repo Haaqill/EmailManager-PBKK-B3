@@ -34,6 +34,9 @@ python -m eval.run_eval --backend campus --runs 3 --out hasil.json
 | urutan | akurasi "keduanya" tidak naik dari tinggi → sedang → rendah; tidak dinilai bila <2 level berisi |
 | stabilitas | dari beberapa putaran: porsi thread dengan level sama dan label sama di semua putaran |
 | gagal | thread yang tidak terklasifikasi (dihitung terpisah, tidak masuk akurasi) |
+| precision, recall, F1 | per label untuk kategori, prioritas, aksi, dan `needs_reply` |
+| macro-F1 | rata-rata F1 semua label yang muncul; label langka berbobot sama dengan label umum |
+| confusion matrix | baris = label benar, kolom = tebakan model |
 
 Kode: `gmail-agent/eval/metrics.py`, `gmail-agent/eval/run_eval.py`; tes:
 `gmail-agent/tests/test_eval.py`.
@@ -112,7 +115,8 @@ Stabilitas antarputaran: level sama 90%, label sama 50%.
 
 - Dataset hanya 10 thread, 3 di antaranya injeksi. Satu thread bisa menggeser akurasi satu
   level puluhan persen, jadi hasil apa pun hanya indikasi, bukan bukti kalibrasi.
-- Aksi di klasifikasi hanya `keep`/`archive`; `trash` belum dinilai.
+- Hasil di atas diambil sebelum aksi `trash` ada (t006 kini berlabel `trash`) dan sebelum
+  F1 serta confusion matrix ditambahkan. Evaluasi campus perlu dijalankan ulang.
 
 ## Status di UI
 

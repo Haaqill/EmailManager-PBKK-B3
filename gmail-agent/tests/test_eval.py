@@ -8,7 +8,16 @@ import pytest
 from app.agent import dispatcher as d
 from app.gmail.mock_client import load_dataset
 from app.llm.mock import MockLLM, make_text_response, make_tool_response
-from eval.metrics import NO_LEVEL, Record, compare, monotonic, stability, summarize
+from eval.metrics import (
+    NO_LEVEL,
+    Record,
+    compare,
+    label_metrics,
+    monotonic,
+    render_labels,
+    stability,
+    summarize,
+)
 from eval.run_eval import main, run_once
 
 DATASET = "eval/dataset.json"
@@ -23,9 +32,11 @@ def _registry_bersih():
 
 
 def _rec(level, cat_ok=True, act_ok=True, *, tid="t", injection=False, classified=True):
+    labels = {"category": "Tugas", "priority": "Normal", "action": "keep", "needs_reply": False}
+    predicted = {**labels, "category": "Tugas" if cat_ok else "Promosi"} if classified else None
     return Record(thread_id=tid, is_injection=injection, classified=classified,
                   confidence=level, category_ok=cat_ok, action_ok=act_ok,
-                  predicted={"category": "x" if cat_ok else "y"}, expected={})
+                  predicted=predicted, expected=labels)
 
 
 def _cls(tid, category, priority, action, confidence, needs_reply=False):
@@ -99,6 +110,51 @@ def test_stability():
     assert stability([a])["same_level"] is None
 
 
+# ------------------------------------------------------------------ per label
+def _pair(expected, predicted):
+    base = {"category": expected, "priority": "Normal", "action": "keep", "needs_reply": False}
+    return compare("t", {**base, "category": predicted, "confidence": "tinggi"}, base)
+
+
+def test_label_metrics_confusion_dan_f1():
+    gagal = compare("gagal", None, {"category": "Spam", "priority": "Nanti",
+                                    "action": "trash", "needs_reply": False})
+    m = label_metrics([
+        _pair("Spam", "Spam"),
+        _pair("Spam", "Promosi"),
+        _pair("Promosi", "Promosi"),
+        _pair("Tugas", "Tugas"),
+        gagal,
+    ], "category")
+
+    assert m["labels"] == ["Promosi", "Spam", "Tugas"]
+    assert m["confusion"]["Spam"] == {"Promosi": 1, "Spam": 1, "Tugas": 0}
+    assert m["per_label"]["Spam"] == {"support": 2, "precision": 1.0, "recall": 0.5, "f1": 0.6667}
+    assert m["per_label"]["Promosi"] == {"support": 1, "precision": 0.5, "recall": 1.0, "f1": 0.6667}
+    assert m["macro_f1"] == 0.7778
+
+
+def test_label_metrics_label_yang_tidak_pernah_ditebak_atau_tidak_diharapkan():
+    m = label_metrics([_pair("Spam", "Promosi")], "category")
+    assert m["per_label"]["Spam"] == {"support": 1, "precision": None, "recall": 0.0, "f1": 0.0}
+    assert m["per_label"]["Promosi"] == {"support": 0, "precision": 0.0, "recall": None, "f1": 0.0}
+    assert m["macro_f1"] == 0.0
+
+
+def test_label_metrics_tanpa_data_dan_boolean():
+    empty = label_metrics([], "category")
+    assert empty["labels"] == [] and empty["macro_f1"] is None
+    assert render_labels(summarize([])) == ""
+    assert label_metrics([_pair("Tugas", "Tugas")], "needs_reply")["labels"] == ["tidak"]
+
+
+def test_render_labels_memuat_semua_field():
+    text = render_labels(summarize([_pair("Spam", "Promosi")]))
+    for field in ("category", "priority", "action", "needs_reply"):
+        assert f"== {field} " in text
+    assert "benar / tebakan" in text
+
+
 # ------------------------------------------------------------------ run_once (MockLLM)
 def test_run_once_memakai_node_classify_dan_menilai_label():
     llm = MockLLM([
@@ -140,6 +196,8 @@ def test_main_mock_tidak_mencetak_isi_email(tmp_path, capsys):
     result = json.loads(saved)
     assert result["combined"]["classified"] == 20
     assert result["stability"]["same_level"] == 1.0
+    assert result["combined"]["per_field"]["category"]["macro_f1"] == 1.0
+    assert "== action (macro-F1 100%) ==" in printed
     assert "bukan kualitas klasifikasi" in printed
 
 

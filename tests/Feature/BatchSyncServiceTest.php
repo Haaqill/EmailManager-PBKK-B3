@@ -44,6 +44,42 @@ class BatchSyncServiceTest extends TestCase
         return BatchPlanItem::query()->where('batch_id', $batch->id)->where('item_id', $itemId)->firstOrFail();
     }
 
+    public function test_sync_menyimpan_model_yang_dipakai_dan_mengabaikan_bentuk_tak_dikenal(): void
+    {
+        $payload = $this->fixture('batch_awaiting_review');
+        $payload['models'] = [
+            ['provider' => 'ollama', 'model' => 'model-lokal', 'fallback' => true, 'api_key' => 'rahasia'],
+            ['provider' => 'senopati'],
+            'bukan-array',
+        ];
+
+        $batch = $this->sync->sync($this->user->id, $payload);
+
+        $this->assertSame([['provider' => 'ollama', 'model' => 'model-lokal', 'fallback' => true]], $batch->llm_models);
+
+        unset($payload['models']);
+        $this->assertSame('model-lokal', $this->sync->sync($this->user->id, $payload)->llm_models[0]['model']);
+    }
+
+    public function test_info_model_tampil_dengan_peringatan_hanya_saat_cadangan_dipakai(): void
+    {
+        $utama = view('batch.partials.model-info', [
+            'models' => [['provider' => 'senopati', 'model' => 'model-kampus', 'fallback' => false]],
+        ])->render();
+        $cadangan = view('batch.partials.model-info', [
+            'models' => [['provider' => 'ollama', 'model' => 'model-lokal', 'fallback' => true]],
+        ])->render();
+        $tiruan = view('batch.partials.model-info', [
+            'models' => [['provider' => 'mock', 'model' => 'dataset-llm', 'fallback' => false]],
+        ])->render();
+
+        $this->assertStringContainsString('model-kampus (Senopati)', $utama);
+        $this->assertStringNotContainsString('Model cadangan', $utama);
+        $this->assertStringContainsString('model-lokal (Ollama, lokal)', $cadangan);
+        $this->assertStringContainsString('Model cadangan dipakai', $cadangan);
+        $this->assertStringContainsString('model tiruan', $tiruan);
+    }
+
     public function test_sync_awaiting_review_fills_permanent_columns_and_review_data(): void
     {
         $batch = $this->sync->sync($this->user->id, $this->fixture('batch_awaiting_review'));

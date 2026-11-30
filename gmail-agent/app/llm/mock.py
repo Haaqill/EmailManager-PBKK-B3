@@ -249,6 +249,12 @@ class DatasetLLM:
         self.rows = {r.id: r for r in load_dataset(dataset_path)}
         self.calls: list[dict] = []
 
+    @property
+    def used_models(self) -> list[dict]:
+        if not self.calls:
+            return []
+        return [{"provider": "mock", "model": "dataset-llm", "fallback": False}]
+
     def call_llm(self, messages: list[dict], tools: list[dict] | None = None) -> LLMResponse:
         import re
 

@@ -16,6 +16,7 @@
     <p class="mt-2 text-sm text-slate-600">
         Obrolan memakai provider sesuai urutan di bawah; bila yang pertama gagal, provider berikutnya dicoba.
         Senopati hanya bisa diakses dari jaringan kampus.
+        Proses email memakai pengaturan agen sendiri; modelnya tampil di halaman batch.
     </p>
 
     @if ($providers === [])

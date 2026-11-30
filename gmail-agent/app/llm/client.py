@@ -39,6 +39,8 @@ def make_llm(config=None) -> LLMClient:
     from app.config import get_config
 
     cfg = config or get_config()
+    if cfg.llm_backend == "campus" and cfg.providers:
+        return _make_fallback(cfg)
     if cfg.llm_backend == "campus":
         from app.llm.campus import CampusLLM
 
@@ -46,3 +48,22 @@ def make_llm(config=None) -> LLMClient:
     from app.llm.mock import DatasetLLM
 
     return DatasetLLM(cfg.eval_dataset_path)
+
+
+def _make_fallback(cfg) -> LLMClient:
+    """Satu CampusLLM (klien OpenAI-compatible) per provider di LLM_PROVIDERS."""
+    from dataclasses import replace
+
+    from app.llm.campus import CampusLLM
+    from app.llm.fallback import FallbackLLM
+
+    chain = []
+    for i, p in enumerate(cfg.providers):
+        provider_cfg = replace(
+            cfg, llm_base_url=p.base_url, llm_api_key=p.api_key, llm_model=p.model,
+            llm_tool_mode=p.tool_mode, llm_timeout_s=p.timeout_s, providers=(),
+        )
+        chain.append((p.name, CampusLLM(
+            provider_cfg, provider=p.name, retry_on_timeout=i == len(cfg.providers) - 1,
+        )))
+    return FallbackLLM(chain)

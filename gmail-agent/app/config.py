@@ -34,6 +34,23 @@ Backend = Literal["mock", "campus"]
 ApiStyle = Literal["openai", "ollama"]
 ToolMode = Literal["native", "json"]
 
+PROVIDER_NAMES = ("senopati", "ollama")
+OLLAMA_DEFAULT_URL = "http://127.0.0.1:11434/v1"
+OLLAMA_DEFAULT_TIMEOUT_S = "300"   # model lokal di laptop jauh lebih lambat daripada gateway
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    """Satu provider di LLM_PROVIDERS. API key tidak pernah ikut tercetak."""
+
+    name: str
+    base_url: str
+    api_key: str = field(repr=False)
+    model: str
+    tool_mode: ToolMode
+    timeout_s: float
+
+
 @dataclass(frozen=True)
 class Config:
     llm_backend: Backend
@@ -44,6 +61,8 @@ class Config:
     llm_model: str
     eval_dataset_path: str
     llm_timeout_s: float = 120.0   # per permintaan; qwen3 bisa lambat saat gateway ramai
+    # Kosong bila LLM_PROVIDERS tidak diisi (satu endpoint dari LLM_BASE_URL dkk.).
+    providers: tuple[ProviderConfig, ...] = ()
 
 def _require(name: str) -> str:
     v = os.getenv(name, "").strip()
@@ -66,6 +85,67 @@ def _choice(name: str, allowed: set[str]) -> str:
         raise ConfigError(f"{name}={v!r} tidak dikenal. Pilihan: {sorted(allowed)}")
     return v
 
+def _env(*names: str, default: str = "") -> str:
+    """Nilai pertama yang terisi dari `names`."""
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return default
+
+
+def _check_url(name: str, url: str) -> str:
+    parsed = urlparse(url)
+    if "@" in parsed.netloc:
+        raise ConfigError(f"{name} tidak boleh berisi user:password@; taruh kredensial di kolom kunci.")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ConfigError(f"{name} bukan URL http(s) yang valid.")
+    if parsed.scheme == "http" and parsed.hostname not in LOOPBACK_HOSTS:
+        raise ConfigError(f"{name} memakai http tanpa enkripsi ke host non-lokal; pakai https.")
+    return url
+
+
+def _provider(name: str, tool_mode: ToolMode) -> ProviderConfig:
+    if name == "senopati":
+        # LLM_BASE_URL dkk. tetap dibaca agar .env lama tidak perlu ditulis ulang.
+        url = _env("LLM_SENOPATI_URL", "LLM_BASE_URL")
+        key = _env("LLM_SENOPATI_KEY", "LLM_API_KEY")
+        model = _env("LLM_SENOPATI_MODEL", "LLM_MODEL")
+        missing = [n for n, v in (("LLM_SENOPATI_URL", url), ("LLM_SENOPATI_KEY", key),
+                                  ("LLM_SENOPATI_MODEL", model)) if not v]
+        if missing:
+            raise ConfigError(f"Provider senopati belum lengkap: {', '.join(missing)}")
+        return ProviderConfig(
+            name=name, base_url=_check_url("LLM_SENOPATI_URL", url), api_key=key,
+            model=model, tool_mode=tool_mode,
+            timeout_s=_timeout(_env("LLM_SENOPATI_TIMEOUT_S", "LLM_TIMEOUT_S", default="120")),
+        )
+
+    model = _env("LLM_OLLAMA_MODEL")
+    if not model:
+        raise ConfigError("Provider ollama belum lengkap: LLM_OLLAMA_MODEL")
+    mode = _env("LLM_OLLAMA_TOOL_MODE", default="native")
+    if mode not in ("native", "json"):
+        raise ConfigError(f"LLM_OLLAMA_TOOL_MODE={mode!r} tidak dikenal.")
+    return ProviderConfig(
+        name=name,
+        base_url=_check_url("LLM_OLLAMA_URL", _env("LLM_OLLAMA_URL", default=OLLAMA_DEFAULT_URL)),
+        api_key="ollama",   # Ollama tidak memeriksa kunci; nilai ini bukan rahasia
+        model=model,
+        tool_mode=mode,
+        timeout_s=_timeout(_env("LLM_OLLAMA_TIMEOUT_S", default=OLLAMA_DEFAULT_TIMEOUT_S)),
+    )
+
+
+def _providers(tool_mode: ToolMode) -> tuple[ProviderConfig, ...]:
+    names = [n.strip().lower() for n in os.getenv("LLM_PROVIDERS", "").split(",") if n.strip()]
+    unknown = [n for n in names if n not in PROVIDER_NAMES]
+    if unknown:
+        raise ConfigError(f"LLM_PROVIDERS memuat nama tidak dikenal: {', '.join(unknown)}. "
+                          f"Pilihan: {', '.join(PROVIDER_NAMES)}")
+    return tuple(_provider(n, tool_mode) for n in dict.fromkeys(names))
+
+
 def load_config() -> Config:
     backend = _choice("LLM_BACKEND", {"mock", "campus"})
     api_style = _choice("LLM_API_STYLE", {"openai", "ollama"})
@@ -77,6 +157,20 @@ def load_config() -> Config:
     timeout_s = _timeout(os.getenv("LLM_TIMEOUT_S", "").strip() or "120")
 
     if backend == "campus":
+        providers = _providers(tool_mode)
+        if providers:
+            first = providers[0]
+            return Config(
+                llm_backend=backend,
+                llm_api_style=api_style,
+                llm_tool_mode=first.tool_mode,
+                llm_base_url=first.base_url,
+                llm_api_key=first.api_key,
+                llm_model=first.model,
+                eval_dataset_path=eval_path,
+                llm_timeout_s=first.timeout_s,
+                providers=providers,
+            )
         return Config(
             llm_backend=backend,
             llm_api_style=api_style,

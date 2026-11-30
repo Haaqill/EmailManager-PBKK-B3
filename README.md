@@ -394,6 +394,29 @@ sungguhan, jalankan tiga hal: server agen, server Laravel, dan worker queue bese
 
 4. Buka `/batch`. Spanduk "Mode demo" tidak tampil bila driver `http` aktif.
 
+#### Model AI untuk proses email
+
+Pengaturannya di `gmail-agent/.env`, terpisah dari model Obrolan di `.env` root. Untuk mencoba
+Senopati lebih dulu lalu Ollama lokal bila Senopati tidak tersedia:
+
+```dotenv
+LLM_BACKEND=campus
+LLM_PROVIDERS=senopati,ollama
+LLM_SENOPATI_URL=<alamat gateway>/v1
+LLM_SENOPATI_KEY=<kunci>
+LLM_SENOPATI_MODEL=<model>
+LLM_OLLAMA_MODEL=<model yang sudah di-pull>
+```
+
+- `LLM_SENOPATI_*` boleh dikosongkan bila `LLM_BASE_URL`, `LLM_API_KEY`, dan `LLM_MODEL` sudah
+  terisi. `LLM_API_STYLE` dan `LLM_TOOL_MODE` tetap wajib.
+- Ollama tidak memakai kunci. Bawaan: `http://127.0.0.1:11434/v1`, batas tunggu 300 detik.
+- Senopati yang tidak menjawab ditinggalkan setelah satu kali batas tunggu (`LLM_TIMEOUT_S`,
+  bawaan 120 detik); sisa batch langsung memakai Ollama.
+- Halaman batch menampilkan model yang dipakai dan memberi peringatan bila cadangan dipakai.
+  Model kecil lebih sering salah, jadi periksa usulannya.
+- Restart server agen setelah mengubah `.env`.
+
 Agen yang di-restart menandai batch yang belum selesai sebagai gagal (kontrak bagian 6e); mulai
 batch baru setelahnya.
 

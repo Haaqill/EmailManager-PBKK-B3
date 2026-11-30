@@ -826,3 +826,18 @@ def test_draft_edit_diredaksi_di_graph_dan_dipulihkan_di_gmail(
         assert gmail_clients[0].drafts[0]["body"] == original_body
     finally:
         registry.close()
+
+
+def test_status_batch_menyertakan_model_yang_dipakai(tmp_path):
+    app, registry, _ = _buat_app(tmp_path / "model.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id = client.post(
+                "/v1/batches", json={"filters": {"max_results": 1}}, headers=_headers()
+            ).json()["batch_id"]
+            payload = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+            assert payload["models"] == [
+                {"provider": "mock", "model": "dataset-llm", "fallback": False}
+            ]
+    finally:
+        registry.close()

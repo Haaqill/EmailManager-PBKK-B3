@@ -187,7 +187,8 @@ class GmailAPIClient:
                 created = self._execute(
                     self._service.users()
                     .labels()
-                    .create(userId="me", body={"name": name})
+                    .create(userId="me", body={"name": name}),
+                    idempotent=False,
                 )
                 label_id = created.get("id")
                 if not label_id:
@@ -273,7 +274,8 @@ class GmailAPIClient:
             .create(
                 userId="me",
                 body={"message": {"threadId": thread_id, "raw": raw}},
-            )
+            ),
+            idempotent=False,
         )
         draft_id = draft.get("id")
         if not draft_id:
@@ -289,9 +291,17 @@ class GmailAPIClient:
             raise ValueError("Gmail tidak mengembalikan alamat akun yang aktif.")
         return _select_reply_target(messages, own_email)
 
-    def _execute(self, request: Any) -> dict[str, Any]:
+    def _execute(self, request: Any, *, idempotent: bool = True) -> dict[str, Any]:
+        """Jalankan request Gmail dengan retry.
+
+        Sambungan yang diputus (mis. koneksi lama setelah agen menganggur saat review, atau
+        jaringan/VPN berganti) hanya dicoba ulang untuk request `idempotent`. Membuat label
+        atau draf bisa saja sudah diterima Gmail sebelum sambungan putus, jadi tidak diulang.
+        """
         try:
-            return _execute_with_retry(request)
+            if idempotent:
+                return _execute_with_retry(request)
+            return _execute_once_with_http_retry(request)
         except HttpError as exc:
             status = getattr(exc.resp, "status", None)
             if status == 404:
@@ -310,13 +320,28 @@ def _is_retryable(exc: BaseException) -> bool:
     return status == 429 or 500 <= status < 600
 
 
+def _is_connection_error(exc: BaseException) -> bool:
+    # ConnectionError mencakup WinError 10053/10054 (ConnectionAbortedError/ResetError).
+    return isinstance(exc, (ConnectionError, TimeoutError))
+
+
+@retry(
+    retry=retry_if_exception(lambda exc: _is_retryable(exc) or _is_connection_error(exc)),
+    wait=wait_random_exponential(multiplier=0.5, max=8),
+    stop=stop_after_attempt(3),
+    reraise=True,
+)
+def _execute_with_retry(request: Any) -> dict[str, Any]:
+    return request.execute()
+
+
 @retry(
     retry=retry_if_exception(_is_retryable),
     wait=wait_random_exponential(multiplier=0.5, max=8),
     stop=stop_after_attempt(3),
     reraise=True,
 )
-def _execute_with_retry(request: Any) -> dict[str, Any]:
+def _execute_once_with_http_retry(request: Any) -> dict[str, Any]:
     return request.execute()
 
 

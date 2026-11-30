@@ -111,6 +111,7 @@ contoh lengkap ada di `tests/Fixtures/agent/`.
   "status": "queued|scanning|classifying|drafting|awaiting_review|executing|done|failed|cancelled",
   "filters": { "…": "…" },
   "plan": { "plan_version": 1, "items": [ "PlanItem …" ] },
+  "models": [ { "provider": "ollama", "model": "qwen2.5:1.5b", "fallback": true } ],
   "report": {
     "summary": { "approved": 1, "rejected": 1, "actions_ok": 2, "actions_failed": 0 },
     "results": [
@@ -122,6 +123,10 @@ contoh lengkap ada di `tests/Fixtures/agent/`.
 ```
 
 - `plan` boleh `null` sebelum `awaiting_review`; `report` hanya dibaca saat status akhir.
+- `models` opsional: model yang benar-benar menjawab pada batch ini. `provider` = `senopati`,
+  `ollama`, `campus` (satu endpoint tanpa `LLM_PROVIDERS`), atau `mock`; `fallback` true bila
+  model itu dipakai karena provider sebelumnya tidak tersedia. Dikirim selama batch masih ada di
+  memori agen; Laravel menyimpan nilai terakhir. Tidak memuat alamat atau kunci.
 - `expired` hanya dipakai Laravel. Payload agen dengan status itu ditolak.
 - Nilai enum yang tidak valid membuat `InvalidAgentPayload` dilempar, dan tidak ada baris yang
   tersimpan.
@@ -280,3 +285,4 @@ Belum diambil:
 | 22 Nov 2026 | Bagian 7: diputuskan satu akun Gmail per user dan Laravel sebagai UI utama (Streamlit tetap untuk pengembangan). |
 | 23 Nov 2026 | Bagian 6 dikunci: autentikasi `AGENT_TOKEN` dan `X-User-Id`, endpoint batch dan auth, kode galat, timeout dan polling, perilaku saat agen restart (semua batch yang belum selesai menjadi `failed`, karena `pii_map` tidak disimpan), alur login Gmail. Cara menyalakan agen masih menunggu `native:build`. |
 | 28 Nov 2026 | Bagian 6g: agen mengusulkan `trash` hanya untuk Spam; trash berarti Sampah Gmail (bisa dipulihkan), bukan hapus permanen. Bentuk data tidak berubah. |
+| 29 Nov 2026 | Bagian 5: field opsional `models` pada status batch. Agen bisa memakai beberapa provider berurutan (`LLM_PROVIDERS`). |

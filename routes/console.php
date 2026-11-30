@@ -35,3 +35,12 @@ Schedule::command('model:prune', ['--model' => [ChatSession::class]])->daily();
 
 DevCommands::artisan('queue:work --sleep=1 --timeout=' . Batch::WORKER_TIMEOUT . ' --tries=1', 'queue');
 DevCommands::artisan('schedule:work', 'scheduler');
+
+// Server agen Python ikut dijalankan bila Laravel memakai driver http dan venv sudah dibuat.
+// Agen membaca gmail-agent/.env sendiri; port dan token harus sama dengan .env Laravel.
+if (config('agent.driver') === 'http' && config('agent.dev_command')) {
+    $python = PHP_OS_FAMILY === 'Windows' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
+    if (is_file(base_path('gmail-agent/' . str_replace('\\', '/', $python)))) {
+        DevCommands::register("cd gmail-agent && {$python} -m app.server", 'agent');
+    }
+}

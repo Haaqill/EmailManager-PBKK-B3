@@ -7,6 +7,9 @@ return [
     'token' => env('AGENT_TOKEN', ''),
     'timeout' => (int) env('AGENT_TIMEOUT', 10),
 
+    // `composer run dev` ikut menyalakan server agen Python (gmail-agent/.venv) bila driver http.
+    'dev_command' => (bool) env('AGENT_DEV_COMMAND', true),
+
     // Batas jumlah thread per batch (sama dengan MAX_BATCH di agen Python).
     'max_threads' => 10,
 

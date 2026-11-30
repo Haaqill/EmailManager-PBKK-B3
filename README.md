@@ -375,24 +375,24 @@ sungguhan, jalankan tiga hal: server agen, server Laravel, dan worker queue bese
    meneruskan variabel terminal ke servernya, sehingga web dan worker bisa memakai driver yang
    berbeda dan batch gagal dengan "Batch ini tidak lagi tersedia di agen".
 
-2. Terminal 1, server agen (hanya mendengar di `127.0.0.1`):
-
-   ```powershell
-   cd gmail-agent
-   .venv\Scripts\Activate.ps1
-   python -m app.server
-   ```
-
-3. Terminal 2, Laravel beserta worker queue dan scheduler:
+2. Satu terminal menjalankan semuanya: server Laravel, worker queue, scheduler, Vite, dan server
+   agen (hanya mendengar di `127.0.0.1`):
 
    ```powershell
    php artisan config:clear
    composer run dev
    ```
 
-   Tanpa worker queue, batch berhenti di status "Antre".
+   - Server agen ikut dijalankan bila `AGENT_DRIVER=http` dan `gmail-agent/.venv` sudah dibuat.
+     Untuk menjalankannya sendiri di terminal lain, set `AGENT_DEV_COMMAND=false`.
+   - `vite.config.js` membatasi Vite ke `resources/js/app.js` dan mengabaikan folder besar
+     (`gmail-agent`, `nativephp`, `vendor`). Tanpa itu, pemindai dependensi Vite menjelajahi seluruh
+     proyek dan halaman bisa tertahan lebih dari semenit.
+   - Bila halaman tanpa gaya dan mencari aset di port 5173 padahal Vite tidak berjalan, hapus
+     `public/hot` (sisa Vite yang dihentikan paksa), atau jalankan `npm run build`.
+   - Tanpa worker queue, batch berhenti di status "Antre".
 
-4. Buka `/batch`. Spanduk "Mode demo" tidak tampil bila driver `http` aktif.
+3. Buka `/batch`. Spanduk "Mode demo" tidak tampil bila driver `http` aktif.
 
 #### Model AI untuk proses email
 

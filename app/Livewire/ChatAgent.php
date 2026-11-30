@@ -6,7 +6,9 @@ use App\Http\Requests\ChatAiRequest;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
 use App\Services\ChatAi\ChatConversation;
+use App\Services\ChatAi\ChatTools;
 use App\Services\Llm\LlmClient;
+use App\Services\Llm\LlmResult;
 use App\Services\Llm\LlmUnavailableException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Arr;
@@ -20,6 +22,9 @@ use Livewire\Component;
  * Chat dengan LLM lewat wire:stream. Pemanggilan LLM (termasuk fallback
  * Senopati -> Ollama) ada di LlmClient; penyimpanan pesan dan metadata
  * (model/token/latensi) di ChatConversation, jalur yang sama dengan /api/chat-ai.
+ *
+ * Model boleh memanggil satu tool, start_email_batch (lihat ChatTools). Batch yang dimulai
+ * tampil sebagai kartu BatchRun di bawah pesan balasannya; persetujuan hanya lewat kartu.
  *
  * Pesan user disimpan sebelum LLM dipanggil, supaya tetap ada bila LLM gagal
  * dan bisa diproses ulang lewat retry() tanpa digandakan. Sesi baru dibuat
@@ -109,7 +114,7 @@ class ChatAgent extends Component
             ->whereIn('role', ['user', 'assistant'])
             ->orderByDesc('id')
             ->limit(self::MESSAGE_LIMIT)
-            ->get(['id', 'role', 'content', 'model', 'latency_ms'])
+            ->get(['id', 'role', 'content', 'model', 'latency_ms', 'batch_id'])
             ->reverse()
             ->values();
     }
@@ -128,8 +133,10 @@ class ChatAgent extends Component
     {
         $this->errorMessage = null;
 
+        $tools = app(ChatTools::class);
+
         try {
-            $stream = $llm->stream($conversation->buildMessagesFromHistory($session));
+            $stream = $llm->stream($conversation->buildMessagesFromHistory($session, withTools: true), $tools->definitions());
 
             // LlmStream hanya memberi tanda mulai/selesai berpikir, bukan teks reasoning.
             $onReasoning = function (bool $thinking): void {
@@ -152,7 +159,29 @@ class ChatAgent extends Component
             return;
         }
 
-        $conversation->storeReply($session, $result);
+        $outcome = $stream->toolCalls() === [] ? null : $tools->run(auth()->user(), $stream->toolCalls());
+        if ($outcome === null && trim($result->content) === '') {
+            // Hanya tool yang tidak dikenal: tidak ada yang bisa ditampilkan.
+            $this->errorMessage = self::ERROR_UNAVAILABLE;
+            $this->dispatch('chat-session-updated', id: $session->id);
+
+            return;
+        }
+
+        if ($outcome === null) {
+            $conversation->storeReply($session, $result);
+        } else {
+            // Teks balasan disusun aplikasi, bukan model, supaya tidak ada klaim yang keliru.
+            $reply = $conversation->storeReply($session, new LlmResult(
+                content: $outcome->content,
+                model: $result->model,
+                provider: $result->provider,
+                promptTokens: $result->promptTokens,
+                completionTokens: $result->completionTokens,
+                latencyMs: $result->latencyMs,
+            ), $outcome->batchId);
+            $reply->toolLogs()->create($outcome->log + ['chat_session_id' => $session->id]);
+        }
         unset($this->messages);
         $this->dispatch('chat-session-updated', id: $session->id);
     }

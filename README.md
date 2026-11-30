@@ -420,6 +420,24 @@ LLM_OLLAMA_MODEL=<model yang sudah di-pull>
 Agen yang di-restart menandai batch yang belum selesai sebagai gagal (kontrak bagian 6e); mulai
 batch baru setelahnya.
 
+#### Proses email dari Obrolan
+
+Di halaman Obrolan, tulis permintaan seperti "proses 5 email terbaru". Model memanggil tool
+`start_email_batch`, lalu kartu review yang sama dengan halaman Proses email tampil di bawah
+balasan.
+
+- Satu-satunya tool model Obrolan adalah memulai batch (1 sampai 10 email, bawaan 5).
+  Menyetujui, menjalankan, dan membatalkan hanya lewat tombol di kartu.
+- Model tidak menerima subjek, isi, maupun hasil batch. Balasan "proses sudah dimulai" disusun
+  aplikasi, bukan model. Setiap panggilan tool dicatat di `tool_execution_logs`, tanpa isi email.
+- Aturan halaman Proses email tetap berlaku: satu batch aktif per pengguna dan batas laju yang
+  sama.
+- Di review, item dengan keyakinan rendah, tanpa nilai, atau sedang tampil paling atas dan
+  ditandai "Perlu dicek". Keyakinan tetap hanya sorotan, bukan gerbang keamanan.
+- Butuh model yang mendukung tool calling, misalnya `qwen3:14b` di Senopati. Pada uji kami,
+  `qwen2.5:1.5b` di Ollama tidak memanggil tool; pakai halaman Proses email bila memakai model itu.
+- `/api/chat-ai` tidak mendapat tool.
+
 ## Anggota kelompok
 
 | Nama | NRP |

@@ -42,6 +42,9 @@
     @if ($confidence)
         <p class="mt-1 text-xs text-slate-400" title="Perkiraan model, belum terkalibrasi; model cenderung terlalu yakin">{{ $confidence->label() }} <span class="sr-only">(perkiraan model, belum terkalibrasi)</span></p>
     @endif
+    @if ($confidence !== PlanConfidence::Tinggi)
+        <p class="mt-1"><span class="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Perlu dicek</span></p>
+    @endif
 
     @if ($warnings)
         <ul class="mt-3 space-y-2">

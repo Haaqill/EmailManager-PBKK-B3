@@ -27,6 +27,9 @@ class LlmStream
 
     private bool $finished = false;
 
+    /** @var array<int, array{id: ?string, name: string, arguments: string}> */
+    private array $toolCalls = [];
+
     public function __construct(
         private readonly StreamInterface $body,
         public readonly string $provider,
@@ -72,6 +75,8 @@ class LlmStream
                     $onReasoning?->__invoke(true);
                 }
 
+                $this->absorbToolCalls($choiceDelta['tool_calls'] ?? null);
+
                 $delta = $choiceDelta['content'] ?? null;
                 if (is_string($delta) && $delta !== '') {
                     if ($thinking) {
@@ -88,7 +93,7 @@ class LlmStream
             throw new LlmUnavailableException('Stream LLM terputus.', previous: $e);
         }
 
-        if (trim($this->content) === '') {
+        if (trim($this->content) === '' && $this->toolCalls() === []) {
             throw new LlmUnavailableException('Stream LLM selesai tanpa jawaban.');
         }
 
@@ -109,6 +114,45 @@ class LlmStream
             completionTokens: $this->completionTokens,
             latencyMs: (int) round((hrtime(true) - $this->startedAt) / 1_000_000),
         );
+    }
+
+    /**
+     * Tool call yang diminta model (gabungan potongan stream), urut sesuai index.
+     *
+     * @return list<array{id: ?string, name: string, arguments: string}>
+     */
+    public function toolCalls(): array
+    {
+        ksort($this->toolCalls);
+
+        return array_values(array_filter($this->toolCalls, fn (array $call) => $call['name'] !== ''));
+    }
+
+    private function absorbToolCalls(mixed $calls): void
+    {
+        if (! is_array($calls)) {
+            return;
+        }
+        foreach ($calls as $position => $call) {
+            if (! is_array($call)) {
+                continue;
+            }
+            $index = is_int($call['index'] ?? null) ? $call['index'] : (int) $position;
+            $current = $this->toolCalls[$index] ?? ['id' => null, 'name' => '', 'arguments' => ''];
+            if (is_string($call['id'] ?? null) && $call['id'] !== '') {
+                $current['id'] = $call['id'];
+            }
+            $function = is_array($call['function'] ?? null) ? $call['function'] : [];
+            if (is_string($function['name'] ?? null)) {
+                $current['name'] .= $function['name'];
+            }
+            if (is_string($function['arguments'] ?? null)) {
+                $current['arguments'] .= $function['arguments'];
+            } elseif (is_array($function['arguments'] ?? null)) {
+                $current['arguments'] .= (string) json_encode($function['arguments']);
+            }
+            $this->toolCalls[$index] = $current;
+        }
     }
 
     /**

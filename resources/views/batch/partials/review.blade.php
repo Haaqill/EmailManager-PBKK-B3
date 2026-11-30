@@ -54,15 +54,17 @@
 </ul>
 
 {{-- Footer lengket: ringkasan keputusan dan tombol Jalankan --}}
+@php $withoutAction = $decisionCounts['approve'] === 0 && $decisionCounts['reject'] > 0; @endphp
 <div x-data="{ open: false }" class="sticky bottom-0 z-10 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p class="text-sm text-slate-700" aria-live="polite">
             {{ $decisionCounts['approve'] }} disetujui, {{ $decisionCounts['reject'] }} ditolak, {{ $decisionCounts['pending'] }} belum diputuskan (tidak akan dijalankan)
         </p>
-        <button type="button" x-ref="jalankan" @click="open = true" @disabled($decisionCounts['approve'] === 0)
+        <button type="button" x-ref="jalankan" @click="open = true"
+                @disabled($decisionCounts['approve'] === 0 && $decisionCounts['reject'] === 0)
                 wire:loading.attr="disabled" wire:target="execute"
                 class="{{ $btn }} bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500">
-            Jalankan
+            {{ $withoutAction ? 'Selesaikan tanpa aksi' : 'Jalankan' }}
         </button>
     </div>
 
@@ -71,12 +73,20 @@
          @keydown.escape="open = false; $nextTick(() => $refs.jalankan.focus())">
         <div class="fixed inset-0 bg-slate-900/40" aria-hidden="true" @click="open = false; $nextTick(() => $refs.jalankan.focus())"></div>
         <div x-trap.noscroll="open" class="relative w-full max-w-md rounded-lg bg-white p-5 shadow-lg">
-            <h2 id="judul-jalankan" class="font-semibold text-slate-900">Jalankan {{ $decisionCounts['approve'] }} item yang disetujui?</h2>
-            <ul class="mt-3 space-y-1 text-sm text-slate-700">
-                @foreach ($plannedActions as $label => $count)
-                    <li>{{ $label }}: {{ $count }}</li>
-                @endforeach
-            </ul>
+            @if ($withoutAction)
+                <h2 id="judul-jalankan" class="font-semibold text-slate-900">Selesaikan batch tanpa aksi?</h2>
+                <p class="mt-3 text-sm text-slate-700">
+                    {{ $decisionCounts['reject'] }} item ditolak dan tidak ada yang disetujui, jadi Gmail tidak diubah.
+                    Batch ditandai selesai dan Anda bisa memulai batch baru.
+                </p>
+            @else
+                <h2 id="judul-jalankan" class="font-semibold text-slate-900">Jalankan {{ $decisionCounts['approve'] }} item yang disetujui?</h2>
+                <ul class="mt-3 space-y-1 text-sm text-slate-700">
+                    @foreach ($plannedActions as $label => $count)
+                        <li>{{ $label }}: {{ $count }}</li>
+                    @endforeach
+                </ul>
+            @endif
             <p class="mt-3 text-xs text-slate-500">{{ $decisionCounts['pending'] }} item yang belum diputuskan tidak akan dijalankan.</p>
             <div class="mt-5 flex justify-end gap-2">
                 <button type="button" @click="open = false; $nextTick(() => $refs.jalankan.focus())"
@@ -85,7 +95,7 @@
                 </button>
                 <button type="button" wire:click="execute" @click="open = false" wire:loading.attr="disabled" wire:target="execute"
                         class="{{ $btn }} bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500">
-                    <span wire:loading.remove wire:target="execute">Ya, jalankan</span>
+                    <span wire:loading.remove wire:target="execute">{{ $withoutAction ? 'Ya, selesaikan' : 'Ya, jalankan' }}</span>
                     <span wire:loading wire:target="execute" class="hidden">Menjalankan…</span>
                 </button>
             </div>

@@ -1,6 +1,7 @@
 <x-public-layout>
     <section class="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-20">
-        <h1 class="max-w-2xl text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+        <p class="text-sm font-medium text-indigo-700">AGIM · Agentic Gmail Inbox Manager</p>
+        <h1 class="mt-2 max-w-2xl text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
             Inbox Gmail yang rapi, tanpa kehilangan kendali.
         </h1>
         <p class="mt-4 max-w-2xl text-base text-slate-600 sm:text-lg">

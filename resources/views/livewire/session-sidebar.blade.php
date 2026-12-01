@@ -2,7 +2,7 @@
     $focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
 @endphp
 
-<nav aria-label="Daftar obrolan" class="flex min-w-0 flex-col">
+<nav aria-label="Daftar obrolan" class="flex min-h-0 min-w-0 flex-1 flex-col">
     <a href="{{ route('chat') }}"
        class="flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500 {{ $focus }}">
         Obrolan baru
@@ -11,7 +11,7 @@
     @if ($sessions->isEmpty())
         <p class="mt-4 px-1 text-sm text-slate-500">Belum ada obrolan.</p>
     @else
-        <ul class="mt-4 space-y-1">
+        <ul class="-mx-1 mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto px-1 py-1">
             @foreach ($sessions as $session)
                 @php $active = $session->id === $activeId; @endphp
                 <li wire:key="sesi-{{ $session->id }}" class="group flex items-center gap-1">

@@ -1,4 +1,4 @@
-# Gmail Inbox Manager
+# AGIM: Agentic Gmail Inbox Manager
 
 Aplikasi Laravel untuk mengelola inbox Gmail dengan bantuan agen AI. Laravel
 memegang login, UI, database, riwayat, dan log; agen Python (redaksi PII, LLM

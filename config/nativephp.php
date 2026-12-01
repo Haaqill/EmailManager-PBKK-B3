@@ -41,7 +41,7 @@ return [
     /**
      * The description of your application.
      */
-    'description' => env('NATIVEPHP_APP_DESCRIPTION', 'Pengelola inbox Gmail dengan agen AI dan persetujuan pengguna'),
+    'description' => env('NATIVEPHP_APP_DESCRIPTION', 'AGIM (Agentic Gmail Inbox Manager): agen AI yang memilah inbox Gmail, dijalankan hanya setelah Anda setujui'),
 
     /**
      * The Website of your application.

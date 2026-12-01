@@ -1,6 +1,6 @@
-# Gmail Inbox Manager: agen Python
+# AGIM (Agentic Gmail Inbox Manager): agen Python
 
-Agen Python untuk Gmail Inbox Manager: redaksi PII, LLM kampus, workflow
+Agen Python untuk AGIM: redaksi PII, LLM kampus, workflow
 LangGraph, tool Gmail, dan UI review Streamlit. Semua perintah di bawah
 dijalankan dari folder `gmail-agent/`. Aplikasi Laravel ada di root repo; lihat
 [`../README.md`](../README.md).

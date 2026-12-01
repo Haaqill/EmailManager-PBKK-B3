@@ -5,10 +5,18 @@
 @endphp
 
 <section x-data="{ sent: '' }" aria-labelledby="judul-obrolan"
-         class="flex min-h-[calc(100vh-9rem)] min-w-0 flex-col rounded-lg border border-slate-200 bg-white lg:min-h-[calc(100vh-5rem)]">
+         class="flex h-[calc(100dvh-9rem)] min-h-[26rem] min-w-0 flex-col rounded-lg border border-slate-200 bg-white sm:h-[calc(100dvh-10rem)] lg:h-full lg:min-h-0">
     <h2 id="judul-obrolan" class="sr-only">Percakapan</h2>
 
-    <div class="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
+    {{-- Hanya bagian ini yang bergulir. Ikut turun ke pesan terbaru selama pengguna berada di dekat
+         bagian bawah; bila sedang membaca ke atas, posisi gulir dibiarkan. --}}
+    <div x-data="{ stick: true }"
+         x-init="$el.scrollTop = $el.scrollHeight;
+                 new MutationObserver(() => { if (stick) $el.scrollTop = $el.scrollHeight })
+                     .observe($el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] })"
+         @scroll="stick = $el.scrollHeight - $el.scrollTop - $el.clientHeight < 80"
+         @chat-sent.window="stick = true"
+         class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
         <div aria-live="polite" class="space-y-4">
             @forelse ($messages as $message)
                 @if ($message->role === 'user')
@@ -73,7 +81,7 @@
         @endif
     </div>
 
-    <form wire:submit="sendMessage" @submit="sent = $wire.prompt" class="border-t border-slate-200 px-4 py-3 sm:px-6">
+    <form wire:submit="sendMessage" @submit="sent = $wire.prompt; $dispatch('chat-sent')" class="border-t border-slate-200 px-4 py-3 sm:px-6">
         <label for="prompt-obrolan" class="sr-only">Pesan</label>
         <div class="flex items-start gap-2">
             <textarea id="prompt-obrolan" wire:model="prompt" rows="2" maxlength="1000"

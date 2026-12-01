@@ -155,8 +155,8 @@ class BatchPageTest extends TestCase
         $mine = $this->reviewBatch($user);
         $theirs = $this->reviewBatch($other);
         Livewire::actingAs($user)->test(BatchIndex::class)
-            ->assertSee("Batch #{$mine->id}")
-            ->assertDontSee("Batch #{$theirs->id}")
+            ->assertSee("Proses email #{$mine->id}")
+            ->assertDontSee("Proses email #{$theirs->id}")
             ->assertSee('Menunggu review');
     }
 
@@ -592,7 +592,7 @@ class BatchPageTest extends TestCase
     {
         $html = $this->actingAs(User::factory()->create())->get(route('batch'))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Batch\s*<\/a>/', $html);
+        $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Proses email\s*<\/a>/', $html);
         $this->assertSame(0, substr_count($html, 'data-nav-soon'));
         $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/pengaturan"[^>]*>\s*Pengaturan\s*<\/a>/', $html);
     }

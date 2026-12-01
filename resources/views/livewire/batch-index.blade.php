@@ -10,7 +10,7 @@
 
         @if ($active)
             <p class="mt-2 text-sm text-slate-600">
-                Batch #{{ $active->id }} masih {{ Str::lower($active->status->label()) }}. Selesaikan atau batalkan dulu sebelum memulai yang baru.
+                Proses email #{{ $active->id }} masih {{ Str::lower($active->status->label()) }}. Selesaikan atau batalkan dulu sebelum memulai yang baru.
             </p>
             <a href="{{ route('batch.show', $active) }}"
                class="mt-4 inline-flex min-h-10 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500 {{ $focus }}">
@@ -48,7 +48,7 @@
     </section>
 
     <section aria-labelledby="judul-daftar">
-        <h2 id="judul-daftar" class="font-semibold text-slate-900">Batch terakhir</h2>
+        <h2 id="judul-daftar" class="font-semibold text-slate-900">Proses terakhir</h2>
 
         @if ($batches->isEmpty())
             <p class="mt-3 rounded-lg border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-sm text-slate-500">
@@ -62,7 +62,7 @@
                         <a href="{{ route('batch.show', $batch) }}"
                            class="flex flex-col gap-1 px-4 py-3 hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between {{ $focus }}">
                             <span class="text-sm font-medium text-slate-900">
-                                Batch #{{ $batch->id }}
+                                Proses email #{{ $batch->id }}
                                 <span class="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-700">{{ $batch->status->label() }}</span>
                             </span>
                             <span class="text-xs text-slate-500">

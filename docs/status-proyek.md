@@ -1,4 +1,4 @@
-# Status proyek Gmail Inbox Manager
+# Status proyek AGIM (Agentic Gmail Inbox Manager)
 
 Kondisi per **22 Nov 2026**, branch `feat/ui`. Dokumen ini merangkum isi proyek, apa yang sudah
 selesai, apa yang masih tiruan atau belum ada, dan usulan langkah berikutnya. Detail teknis ada di

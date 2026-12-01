@@ -6,7 +6,10 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        <title>{{ $title ? $title . ' · ' : '' }}{{ config('app.name', 'Gmail Inbox Manager') }}</title>
+        <title>{{ $title ? $title . ' · ' : '' }}{{ config('app.name', 'AGIM') }}</title>
+
+        <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+        <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="48x48">
 
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
@@ -23,7 +26,7 @@
             <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
                 <a href="{{ url('/') }}" class="flex items-center gap-2 rounded-md font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
                     <x-application-logo class="h-7 w-7 fill-current text-indigo-600" />
-                    <span>{{ config('app.name', 'Gmail Inbox Manager') }}</span>
+                    <span>{{ config('app.name', 'AGIM') }}</span>
                 </a>
                 <nav aria-label="Akun" class="flex items-center gap-2 text-sm">
                     @auth

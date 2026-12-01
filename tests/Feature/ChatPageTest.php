@@ -137,7 +137,7 @@ class ChatPageTest extends TestCase
 
         $this->assertSame(0, substr_count($html, 'data-nav-soon'));
         $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/pengaturan"[^>]*>\s*Pengaturan\s*<\/a>/', $html);
-        $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/batch"[^>]*>\s*Batch\s*<\/a>/', $html);
+        $this->assertMatchesRegularExpression('/<a\b[^>]*href="[^"]*\/batch"[^>]*>\s*Proses email\s*<\/a>/', $html);
         $this->assertMatchesRegularExpression('/<a\b[^>]*aria-current="page"[^>]*>\s*Obrolan\s*<\/a>/', $html);
     }
 

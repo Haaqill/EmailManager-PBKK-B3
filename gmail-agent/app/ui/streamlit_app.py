@@ -38,8 +38,8 @@ def _reset_batch() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Gmail Inbox Manager", layout="wide")
-    st.title("Gmail Inbox Manager")
+    st.set_page_config(page_title="AGIM", layout="wide")
+    st.title("AGIM: Agentic Gmail Inbox Manager")
 
     try:
         cfg = get_config()

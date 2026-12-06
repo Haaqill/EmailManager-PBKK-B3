@@ -253,7 +253,9 @@ Bentuk `decisions`:
 [
   { "item_id": "i_01", "decision": "approve", "edited_draft_body": "…" },
   { "item_id": "i_02", "decision": "reject" },
-  { "item_id": "i_07", "decision": "approve", "confirmed_trash": true }
+  { "item_id": "i_07", "decision": "approve", "confirmed_trash": true },
+  { "item_id": "i_03", "decision": "approve", "action": "draft_reply", "also_archive": true,
+    "edited_draft_body": "…" }
 ]
 ```
 
@@ -263,8 +265,18 @@ Bentuk `decisions`:
   (maks. 10.000 karakter).
 - Agen hanya mengusulkan `trash` untuk kategori Spam. Trash memindahkan thread ke Sampah Gmail
   (`users.threads.trash`, bisa dipulihkan 30 hari), tidak pernah menghapus permanen.
-- `confirmed_trash: true` wajib untuk item `requires_confirmation` yang disetujui. Agen tidak
-  menjalankan trash tanpa flag ini.
+- `confirmed_trash: true` wajib untuk item yang aksi akhirnya `trash`. Agen tidak menjalankan
+  trash tanpa flag ini; item seperti itu menjadi `skipped`.
+- `action` (opsional, hanya untuk `approve`): aksi pengganti pilihan pengguna, salah satu
+  `label_only`, `archive`, `draft_reply`, `trash`. Tanpa field ini, aksi usulan agen yang
+  dijalankan. Konfirmasi Sampah mengikuti aksi akhir: usulan `trash` yang diganti `archive` tidak
+  butuh `confirmed_trash`, sedangkan `trash` pilihan pengguna untuk email non-Spam tetap butuh.
+- `also_archive` (opsional) hanya boleh bersama `action: "draft_reply"`.
+- `draft_reply` untuk item yang tidak punya draf agen wajib membawa `edited_draft_body` yang
+  tidak kosong (draf ditulis pengguna). Aksi pengganti selain draf membuang draf agen.
+- Keputusan yang melanggar aturan di atas, atau `reject` yang membawa `action`/`also_archive`/
+  `edited_draft_body`, ditolak 422 `invalid_request` tanpa mengubah status batch.
+- Laravel menyimpan pilihan di `chosen_action` dan `chosen_also_archive` (kekal, hanya enum).
 - `execute` idempoten: panggilan ulang pada batch `executing`/`done` tidak mengeksekusi ulang.
 - Sebelum `execute`, Laravel mengambil `getBatch` terbaru. Bila `plan_version` berubah atau status
   bukan `awaiting_review`, Laravel tidak mengeksekusi, mereset keputusan, dan meminta pengguna
@@ -301,3 +313,4 @@ Belum diambil:
 | 29 Nov 2026 | Bagian 5: field opsional `models` pada status batch. Agen bisa memakai beberapa provider berurutan (`LLM_PROVIDERS`). |
 | 6 Des 2026 | Bagian 6b dan 6f: `POST /v1/auth/logout` (Putuskan Gmail) dan `login_hint` opsional pada `POST /v1/auth/login`. |
 | 6 Des 2026 | Bagian 5: field opsional `report.results[].failures` (alasan gagal per langkah, enum). |
+| 6 Des 2026 | Bagian 6g: aksi pengganti per item (`action`, `also_archive`), draf tulisan pengguna, dan Sampah untuk email non-Spam dengan konfirmasi. |

@@ -22,7 +22,8 @@ use Livewire\Component;
  *
  * Keputusan dan edited_draft_body adalah status lokal (lihat BatchSyncService). Item yang
  * tidak diputuskan tidak dikirim ke agen, jadi tidak dijalankan (default-deny). Trash
- * hanya bisa disetujui lewat confirmTrash().
+ * hanya bisa disetujui lewat confirmTrash(), termasuk bila Sampah dipilih pengguna lewat
+ * setAction(). Aksi pengganti disimpan di chosen_action (kekal, hanya enum).
  */
 class BatchRun extends Component
 {
@@ -85,8 +86,13 @@ class BatchRun extends Component
             if ($item === null || $decision === null) {
                 return;
             }
-            if ($decision === PlanDecision::Approve && $this->needsConfirmation($item)) {
+            if ($decision === PlanDecision::Approve && $item->needsTrashConfirmation()) {
                 $this->errorMessage = 'Item yang dipindahkan ke Sampah harus disetujui lewat dialog konfirmasi.';
+
+                return;
+            }
+            if ($decision === PlanDecision::Approve && $this->missingDraft($item)) {
+                $this->errorMessage = 'Tulis isi draf balasan dulu sebelum menyetujui.';
 
                 return;
             }
@@ -98,8 +104,41 @@ class BatchRun extends Component
     {
         $this->withReviewBatch(function (Batch $batch) use ($itemId): void {
             $item = $batch->items->firstWhere('item_id', $itemId);
-            if ($item !== null && $this->needsConfirmation($item)) {
+            if ($item !== null && $item->needsTrashConfirmation()) {
                 $item->update(['decision' => PlanDecision::Approve]);
+            }
+        });
+    }
+
+    /**
+     * Ganti aksi satu item. Memilih aksi berarti menyetujuinya, kecuali Sampah (wajib lewat
+     * dialog konfirmasi) dan draf yang belum berisi (wajib ditulis dulu).
+     */
+    public function setAction(string $itemId, string $action, bool $alsoArchive = false): void
+    {
+        $this->withReviewBatch(function (Batch $batch) use ($itemId, $action, $alsoArchive): void {
+            $item = $batch->items->firstWhere('item_id', $itemId);
+            $action = PlanAction::tryFrom($action);
+            if ($item === null || $action === null) {
+                return;
+            }
+            $alsoArchive = $action === PlanAction::DraftReply && $alsoArchive;
+            $same = $action === $item->action
+                && ($action !== PlanAction::DraftReply || $alsoArchive === (bool) ($item->review_data['also_archive'] ?? false));
+            $item->fill([
+                'chosen_action' => $same ? null : $action,
+                'chosen_also_archive' => $same || $action !== PlanAction::DraftReply ? null : $alsoArchive,
+            ]);
+            $item->decision = $item->needsTrashConfirmation() || $this->missingDraft($item)
+                ? PlanDecision::Pending
+                : PlanDecision::Approve;
+            $item->save();
+
+            if ($item->effectiveAction() === PlanAction::DraftReply && ! array_key_exists($itemId, $this->drafts)) {
+                $this->drafts[$itemId] = $item->edited_draft_body ?? $this->originalDraft($item);
+            }
+            if ($item->effectiveAction() !== PlanAction::DraftReply) {
+                unset($this->drafts[$itemId]);
             }
         });
     }
@@ -127,7 +166,7 @@ class BatchRun extends Component
     {
         $this->withReviewBatch(function (Batch $batch) use ($value, $itemId): void {
             $item = $batch->items->firstWhere('item_id', $itemId);
-            if ($item === null || $item->action !== PlanAction::DraftReply) {
+            if ($item === null || $item->effectiveAction() !== PlanAction::DraftReply) {
                 unset($this->drafts[$itemId]);
 
                 return;
@@ -148,7 +187,7 @@ class BatchRun extends Component
     {
         $this->withReviewBatch(function (Batch $batch) use ($itemId): void {
             $item = $batch->items->firstWhere('item_id', $itemId);
-            if ($item === null || $item->action !== PlanAction::DraftReply) {
+            if ($item === null || $item->effectiveAction() !== PlanAction::DraftReply) {
                 return;
             }
 
@@ -171,6 +210,12 @@ class BatchRun extends Component
             // berakhir done tanpa mengubah Gmail, dan tidak lagi menghalangi batch baru.
             if ($batch->items->where('decision', '!==', PlanDecision::Pending)->isEmpty()) {
                 $this->errorMessage = 'Belum ada item yang disetujui.';
+
+                return;
+            }
+            $empty = $batch->items->first(fn (BatchPlanItem $i) => $i->decision === PlanDecision::Approve && $this->missingDraft($i));
+            if ($empty !== null) {
+                $this->errorMessage = 'Draf balasan untuk "' . ($empty->subject ?: '(tanpa subjek)') . '" masih kosong.';
 
                 return;
             }
@@ -216,12 +261,13 @@ class BatchRun extends Component
                 'pending' => $items->where('decision', PlanDecision::Pending)->count(),
             ],
             'plannedActions' => array_filter([
-                'Beri label' => $approved->where('action', PlanAction::LabelOnly)->count(),
-                'Draf balasan dibuat (tidak dikirim)' => $approved->where('action', PlanAction::DraftReply)->count(),
-                'Thread diarsipkan' => $approved->filter(fn (BatchPlanItem $i) => $i->action === PlanAction::Archive
-                    || ($i->action === PlanAction::DraftReply && ($i->review_data['also_archive'] ?? false)))->count(),
-                'Dipindahkan ke Sampah' => $approved->where('action', PlanAction::Trash)->count(),
+                'Beri label' => $approved->filter(fn (BatchPlanItem $i) => $i->effectiveAction() === PlanAction::LabelOnly)->count(),
+                'Draf balasan dibuat (tidak dikirim)' => $approved->filter(fn (BatchPlanItem $i) => $i->effectiveAction() === PlanAction::DraftReply)->count(),
+                'Thread diarsipkan' => $approved->filter(fn (BatchPlanItem $i) => $i->effectiveAction() === PlanAction::Archive
+                    || $i->effectiveAlsoArchive())->count(),
+                'Dipindahkan ke Sampah' => $approved->filter(fn (BatchPlanItem $i) => $i->effectiveAction() === PlanAction::Trash)->count(),
             ]),
+            'changedCount' => $items->whereNotNull('chosen_action')->count(),
             'safeCount' => $items->filter(fn (BatchPlanItem $i) => $this->isSafe($i))->count(),
             'confidenceCounts' => array_filter([
                 'tinggi' => $items->filter(fn (BatchPlanItem $i) => self::confidence($i) === PlanConfidence::Tinggi)->count(),
@@ -309,7 +355,7 @@ class BatchRun extends Component
 
         $this->reviewedPlanVersion = $batch->plan_version;
         $this->drafts = $batch->items
-            ->filter(fn (BatchPlanItem $i) => $i->action === PlanAction::DraftReply && $i->review_data !== null)
+            ->filter(fn (BatchPlanItem $i) => $i->effectiveAction() === PlanAction::DraftReply && $i->review_data !== null)
             ->mapWithKeys(fn (BatchPlanItem $i) => [$i->item_id => $i->edited_draft_body ?? $this->originalDraft($i)])
             ->all();
     }
@@ -328,6 +374,7 @@ class BatchRun extends Component
     {
         return hash_hmac('sha256', serialize($batch->items->map(fn (BatchPlanItem $item) => [
             $item->item_id, $item->decision->value, $item->edited_draft_body,
+            $item->chosen_action?->value, $item->chosen_also_archive,
         ])->all()), (string) config('app.key'));
     }
 
@@ -336,14 +383,17 @@ class BatchRun extends Component
         return (string) ($item->review_data['draft']['body'] ?? '');
     }
 
-    private function needsConfirmation(BatchPlanItem $item): bool
+    /** Draf yang harus ditulis pengguna (agen tidak menyusunnya) tetapi masih kosong. */
+    private function missingDraft(BatchPlanItem $item): bool
     {
-        return $item->action === PlanAction::Trash || ($item->review_data['requires_confirmation'] ?? false);
+        return $item->effectiveAction() === PlanAction::DraftReply
+            && trim((string) ($item->edited_draft_body ?? $this->originalDraft($item))) === '';
     }
 
     private function needsAttention(BatchPlanItem $item): bool
     {
-        return $this->needsConfirmation($item) || ! empty($item->review_data['warnings'] ?? []);
+        return $item->needsTrashConfirmation() || ($item->review_data['requires_confirmation'] ?? false)
+            || ! empty($item->review_data['warnings'] ?? []);
     }
 
     public static function confidence(BatchPlanItem $item): ?PlanConfidence

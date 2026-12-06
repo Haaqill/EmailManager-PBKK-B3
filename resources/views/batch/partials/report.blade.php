@@ -33,7 +33,12 @@
                 <div class="min-w-0">
                     <p class="break-words text-sm font-medium text-slate-900">{{ $item->subject ?: '(tanpa subjek)' }}</p>
                     <p class="text-xs text-slate-500">
-                        {{ $item->category->label() }} · {{ $item->action->label() }} ·
+                        {{ $item->category->label() }} ·
+                        @if ($item->chosen_action !== null)
+                            {{ $item->chosen_action->label() }} (diubah dari usulan agen: {{ Str::lower($item->action->label()) }}) ·
+                        @else
+                            {{ $item->action->label() }} ·
+                        @endif
                         {{ $item->decision === PlanDecision::Pending ? 'Belum diputuskan' : $item->decision->label() }}
                     </p>
                     @if ($applied)

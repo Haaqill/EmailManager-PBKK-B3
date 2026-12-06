@@ -88,6 +88,8 @@ class FakeAgentClient implements AgentClient
                 $byId[$d['item_id']] = [
                     'decision' => $d['decision'],
                     'confirmed_trash' => ($d['confirmed_trash'] ?? false) === true,
+                    'action' => PlanAction::tryFrom((string) ($d['action'] ?? ''))?->value,
+                    'also_archive' => ($d['also_archive'] ?? false) === true,
                 ];
             }
         }
@@ -203,8 +205,11 @@ class FakeAgentClient implements AgentClient
         $results = [];
         foreach ($this->items($state) as $item) {
             $decision = $state['decisions'][$item['item_id']] ?? null;
-            $action = PlanAction::from($item['action']);
-            $confirmed = ! $item['requires_confirmation'] || ($decision['confirmed_trash'] ?? false);
+            // Aksi pengganti pengguna menggantikan usulan; konfirmasi Sampah mengikuti aksi akhir.
+            $chosen = $decision['action'] ?? null;
+            $action = PlanAction::from($chosen ?? $item['action']);
+            $alsoArchive = $chosen !== null ? ($decision['also_archive'] ?? false) : $item['also_archive'];
+            $confirmed = $action !== PlanAction::Trash || ($decision['confirmed_trash'] ?? false);
 
             if ($decision === null || ($decision['decision'] === 'approve' && ! $confirmed)) {
                 // Tidak diputuskan, atau trash tanpa konfirmasi: tidak dijalankan.
@@ -221,7 +226,7 @@ class FakeAgentClient implements AgentClient
                         'Kategori/' . Str::ucfirst($item['category']),
                         'Prioritas/' . Str::ucfirst($item['priority']),
                     ],
-                    'archived' => $action === PlanAction::Archive || $item['also_archive'],
+                    'archived' => $action === PlanAction::Archive || ($action === PlanAction::DraftReply && $alsoArchive),
                     'draft_id' => $action === PlanAction::DraftReply ? 'r-demo-' . $item['item_id'] : null,
                 ]];
             }

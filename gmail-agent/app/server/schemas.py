@@ -18,11 +18,19 @@ class StartBatchRequest(_RequestModel):
     filters: BatchFilters = Field(default_factory=BatchFilters)
 
 
+ItemAction = Literal["label_only", "archive", "draft_reply", "trash"]
+
+
 class ExecuteDecision(_RequestModel):
     item_id: str = Field(min_length=1)
     decision: Literal["approve", "reject"]
     edited_draft_body: str | None = Field(default=None, max_length=10_000)
     confirmed_trash: StrictBool | None = None
+    # Aksi pengganti pilihan pengguna (hanya untuk approve). Tanpa field ini, aksi usulan
+    # agen yang dijalankan.
+    action: ItemAction | None = None
+    # Hanya untuk action draft_reply: arsipkan thread setelah draf dibuat.
+    also_archive: StrictBool | None = None
 
 
 class ExecuteBatchRequest(_RequestModel):

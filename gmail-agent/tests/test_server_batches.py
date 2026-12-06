@@ -918,3 +918,128 @@ def test_login_hint_diteruskan_dan_divalidasi(tmp_path, monkeypatch):
         assert field_asing.status_code == 422
     finally:
         registry.close()
+
+
+def _mulai_dan_ambil_plan(client, jumlah: int = 3):
+    started = client.post(
+        "/v1/batches", json={"filters": {"max_results": jumlah}}, headers=_headers()
+    )
+    batch_id = started.json()["batch_id"]
+    payload = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+    return batch_id, PlanSnapshot.model_validate(payload["plan"]).items
+
+
+def test_aksi_pengganti_dijalankan_sesuai_pilihan_pengguna(tmp_path):
+    app, registry, klien_gmail = _buat_app(tmp_path / "ganti-aksi.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client)
+            tanpa_draf = next(i for i in items if i.action != "draft_reply")
+            lain = [i for i in items if i.item_id != tanpa_draf.item_id]
+            ke_sampah, ke_label = lain[0], lain[1]
+
+            executed = client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [
+                        {
+                            "item_id": tanpa_draf.item_id,
+                            "decision": "approve",
+                            "action": "draft_reply",
+                            "also_archive": True,
+                            "edited_draft_body": "Baik, saya hadir.",
+                        },
+                        {
+                            "item_id": ke_sampah.item_id,
+                            "decision": "approve",
+                            "action": "trash",
+                            "confirmed_trash": True,
+                        },
+                        {
+                            "item_id": ke_label.item_id,
+                            "decision": "approve",
+                            "action": "label_only",
+                        },
+                    ],
+                },
+                headers=_headers(),
+            )
+            assert executed.status_code == 202
+            done = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        gmail = klien_gmail[-1]
+        hasil = {r["item_id"]: r for r in done["report"]["results"]}
+        assert {r["status"] for r in hasil.values()} == {"ok"}
+        # Draf tulisan pengguna dibuat, lalu thread diarsipkan.
+        assert [d["body"] for d in gmail.drafts] == ["Baik, saya hadir."]
+        assert gmail.drafts[0]["thread_id"] == tanpa_draf.thread_id
+        assert hasil[tanpa_draf.item_id]["applied"]["archived"] is True
+        # Sampah boleh untuk email non-Spam asal dikonfirmasi.
+        assert "TRASH" in gmail._threads[ke_sampah.thread_id].labels
+        # Label saja: tidak diarsipkan, tidak ada draf lain.
+        assert hasil[ke_label.item_id]["applied"]["archived"] is False
+        assert "INBOX" in gmail._threads[ke_label.thread_id].labels
+    finally:
+        registry.close()
+
+
+def test_aksi_sampah_pengganti_tanpa_konfirmasi_dilewati(tmp_path):
+    app, registry, klien_gmail = _buat_app(tmp_path / "sampah-tanpa.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client, 1)
+            client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [
+                        {"item_id": items[0].item_id, "decision": "approve", "action": "trash"}
+                    ],
+                },
+                headers=_headers(),
+            )
+            done = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        assert done["report"]["results"][0]["status"] == "skipped"
+        assert "TRASH" not in klien_gmail[-1]._threads[items[0].thread_id].labels
+    finally:
+        registry.close()
+
+
+@pytest.mark.parametrize(
+    "keputusan",
+    [
+        # Draf baru tanpa isi.
+        {"decision": "approve", "action": "draft_reply"},
+        {"decision": "approve", "action": "draft_reply", "edited_draft_body": "   "},
+        # also_archive hanya untuk draf.
+        {"decision": "approve", "action": "archive", "also_archive": True},
+        # Penolakan tidak membawa aksi.
+        {"decision": "reject", "action": "archive"},
+        # Isi draf untuk aksi bukan draf.
+        {"decision": "approve", "action": "label_only", "edited_draft_body": "x"},
+        # Aksi di luar enum.
+        {"decision": "approve", "action": "send"},
+    ],
+)
+def test_aksi_pengganti_tidak_valid_ditolak(tmp_path, keputusan):
+    app, registry, _ = _buat_app(tmp_path / "ganti-salah.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client)
+            target = next(i for i in items if i.action != "draft_reply")
+            response = client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [{"item_id": target.item_id, **keputusan}],
+                },
+                headers=_headers(),
+            )
+            status = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        assert response.status_code == 422
+        assert status["status"] == "awaiting_review"
+    finally:
+        registry.close()

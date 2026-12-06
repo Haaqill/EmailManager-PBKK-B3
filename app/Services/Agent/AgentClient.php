@@ -31,7 +31,7 @@ interface AgentClient
      * dijalankan (default-deny). Idempoten: panggilan ulang pada batch executing/done
      * tidak mengeksekusi ulang.
      *
-     * @param  list<array{item_id: string, decision: 'approve'|'reject', edited_draft_body?: string, confirmed_trash?: true}>  $decisions
+     * @param  list<array{item_id: string, decision: 'approve'|'reject', edited_draft_body?: string, confirmed_trash?: true, action?: string, also_archive?: bool}>  $decisions
      *
      * @throws PlanVersionMismatch
      * @throws AgentUnavailable

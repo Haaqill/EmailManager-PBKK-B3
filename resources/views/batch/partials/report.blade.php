@@ -2,6 +2,14 @@
 @php
     $focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
     $resultLabels = ['ok' => 'Berhasil', 'failed' => 'Gagal', 'skipped' => 'Dilewati', 'rejected' => 'Ditolak'];
+    // Alasan gagal dari agen hanya berupa enum; teksnya disusun di sini.
+    $failureSteps = ['label' => 'Memberi label', 'archive' => 'Mengarsipkan', 'draft' => 'Membuat draf', 'trash' => 'Memindahkan ke Sampah'];
+    $failureCodes = [
+        'not_found' => 'thread tidak ditemukan di Gmail (mungkin sudah dihapus atau dipindah)',
+        'internal' => 'kesalahan Gmail atau jaringan; coba proses lagi nanti',
+        'not_allowed' => 'aksi ini tidak diizinkan untuk item tersebut',
+        'validation' => 'data aksi tidak valid',
+    ];
 @endphp
 
 <section aria-labelledby="judul-laporan" class="space-y-4">
@@ -25,7 +33,12 @@
                 <div class="min-w-0">
                     <p class="break-words text-sm font-medium text-slate-900">{{ $item->subject ?: '(tanpa subjek)' }}</p>
                     <p class="text-xs text-slate-500">
-                        {{ $item->category->label() }} · {{ $item->action->label() }} ·
+                        {{ $item->category->label() }} ·
+                        @if ($item->chosen_action !== null)
+                            {{ $item->chosen_action->label() }} (diubah dari usulan agen: {{ Str::lower($item->action->label()) }}) ·
+                        @else
+                            {{ $item->action->label() }} ·
+                        @endif
                         {{ $item->decision === PlanDecision::Pending ? 'Belum diputuskan' : $item->decision->label() }}
                     </p>
                     @if ($applied)
@@ -34,6 +47,15 @@
                             @if ($applied['archived'] ?? false) Diarsipkan. @endif
                             @if ($applied['draft_id'] ?? null) Draf dibuat. @endif
                         </p>
+                    @endif
+                    @if ($applied['failures'] ?? [])
+                        <ul class="mt-1 space-y-0.5 text-xs text-red-800" aria-label="Alasan gagal">
+                            @foreach ($applied['failures'] as $failure)
+                                <li>{{ $failureSteps[$failure['step']] ?? 'Aksi' }} gagal: {{ $failureCodes[$failure['code']] ?? 'alasan tidak diketahui' }}.</li>
+                            @endforeach
+                        </ul>
+                    @elseif ($item->result_status === 'failed')
+                        <p class="mt-1 text-xs text-red-800">Alasan gagal tidak tercatat.</p>
                     @endif
                 </div>
                 <span class="shrink-0 self-start rounded px-2 py-0.5 text-xs font-medium

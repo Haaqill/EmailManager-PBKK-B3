@@ -28,6 +28,14 @@ class RunBatchOperationJob implements ShouldQueue, ShouldBeUnique
 
     private const MAX_SUBMISSIONS = 3;
 
+    /** Rencana berubah: semua keputusan, draf suntingan, dan aksi pengganti diulang. */
+    private const RESET_REVIEW = [
+        'decision' => PlanDecision::Pending,
+        'edited_draft_body' => null,
+        'chosen_action' => null,
+        'chosen_also_archive' => null,
+    ];
+
     public int $uniqueFor = Batch::LOCK_SECONDS;
 
     public int $timeout = Batch::WORKER_TIMEOUT;
@@ -95,7 +103,7 @@ class RunBatchOperationJob implements ShouldQueue, ShouldBeUnique
 
         $version = $operation['plan_version'];
         if (isset($operation['rejection']) || $batch->status !== BatchStatus::AwaitingReview || $batch->plan_version !== $version) {
-            $batch->items()->update(['decision' => PlanDecision::Pending, 'edited_draft_body' => null]);
+            $batch->items()->update(self::RESET_REVIEW);
             $this->finish($batch, 'plan_changed');
 
             return;
@@ -178,7 +186,7 @@ class RunBatchOperationJob implements ShouldQueue, ShouldBeUnique
             });
         } else {
             if (($operation['rejection'] ?? null) === 'plan_changed') {
-                $batch->items()->update(['decision' => PlanDecision::Pending, 'edited_draft_body' => null]);
+                $batch->items()->update(self::RESET_REVIEW);
             }
             $this->finish($batch, $operation['rejection'] ?? ($batch->isActive() ? 'operation_expired' : null));
         }
@@ -217,10 +225,18 @@ class RunBatchOperationJob implements ShouldQueue, ShouldBeUnique
     {
         $payload = ['item_id' => $item->item_id, 'decision' => $item->decision->value];
         if ($item->decision === PlanDecision::Approve) {
-            if ($item->action === PlanAction::DraftReply && $item->edited_draft_body !== null) {
+            $action = $item->effectiveAction();
+            if ($item->chosen_action !== null) {
+                $payload['action'] = $item->chosen_action->value;
+                if ($item->chosen_action === PlanAction::DraftReply) {
+                    $payload['also_archive'] = (bool) $item->chosen_also_archive;
+                }
+            }
+            if ($action === PlanAction::DraftReply && $item->edited_draft_body !== null) {
                 $payload['edited_draft_body'] = $item->edited_draft_body;
             }
-            if ($item->action === PlanAction::Trash || ($item->review_data['requires_confirmation'] ?? false)) {
+            // Item ini hanya bisa disetujui lewat dialog konfirmasi (BatchRun::confirmTrash).
+            if ($action === PlanAction::Trash) {
                 $payload['confirmed_trash'] = true;
             }
         }

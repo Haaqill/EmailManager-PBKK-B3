@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\BatchStatus;
+use App\Enums\PlanAction;
 use App\Enums\PlanDecision;
 use App\Jobs\RunBatchOperationJob;
 use App\Jobs\SyncBatchStatusJob;
@@ -261,6 +262,96 @@ class BatchPageTest extends TestCase
         $this->assertSame(PlanDecision::Pending, $this->item($batch, 'i_02')->decision);
     }
 
+    public function test_ganti_aksi_menyetujui_item_dan_bisa_dikembalikan(): void
+    {
+        $user = User::factory()->create();
+        $batch = $this->reviewBatch($user);
+        $component = Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id]);
+
+        $component->call('setAction', 'i_02', 'archive');
+        $item = $this->item($batch, 'i_02');
+        $this->assertSame(PlanAction::Archive, $item->chosen_action);
+        $this->assertSame(PlanDecision::Approve, $item->decision);
+        $component->assertSee('Aksi pilihan Anda')->assertSee('Kembalikan ke usulan');
+
+        // Kembali ke usulan agen menghapus pilihan.
+        $component->call('setAction', 'i_02', 'label_only');
+        $this->assertNull($this->item($batch, 'i_02')->chosen_action);
+    }
+
+    public function test_draf_baru_wajib_ditulis_pengguna_sebelum_disetujui(): void
+    {
+        $user = User::factory()->create();
+        $batch = $this->reviewBatch($user);
+        $component = Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id])
+            ->call('setAction', 'i_03', 'draft_reply', true)
+            ->assertSee('Agen tidak menyusun draf untuk email ini');
+
+        $item = $this->item($batch, 'i_03');
+        $this->assertSame(PlanAction::DraftReply, $item->chosen_action);
+        $this->assertTrue($item->chosen_also_archive);
+        $this->assertSame(PlanDecision::Pending, $item->decision);
+        $this->assertSame('', $component->get('drafts')['i_03']);
+
+        $component->call('setDecision', 'i_03', 'approve')
+            ->assertSet('errorMessage', 'Tulis isi draf balasan dulu sebelum menyetujui.');
+        $this->assertSame(PlanDecision::Pending, $this->item($batch, 'i_03')->decision);
+
+        $component->set('drafts.i_03', 'Terima kasih infonya.')->call('setDecision', 'i_03', 'approve');
+        $item = $this->item($batch, 'i_03');
+        $this->assertSame('Terima kasih infonya.', $item->edited_draft_body);
+        $this->assertSame(PlanDecision::Approve, $item->decision);
+    }
+
+    public function test_sampah_untuk_email_bukan_spam_butuh_konfirmasi(): void
+    {
+        $user = User::factory()->create();
+        $batch = $this->reviewBatch($user);
+        $component = Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id])
+            ->call('setAction', 'i_06', 'trash')
+            ->assertSee('Agen tidak menganggap email ini Spam.');
+        $this->assertSame(PlanDecision::Pending, $this->item($batch, 'i_06')->decision);
+
+        $component->call('setDecision', 'i_06', 'approve');
+        $this->assertSame(PlanDecision::Pending, $this->item($batch, 'i_06')->decision);
+
+        $component->call('confirmTrash', 'i_06');
+        $this->assertSame(PlanDecision::Approve, $this->item($batch, 'i_06')->decision);
+
+        // Usulan Sampah yang diganti arsip tidak lagi butuh konfirmasi.
+        $component->call('setAction', 'i_07', 'archive');
+        $this->assertSame(PlanDecision::Approve, $this->item($batch, 'i_07')->decision);
+    }
+
+    public function test_eksekusi_mengirim_aksi_pengganti(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $batch = $this->reviewBatch($user);
+
+        Livewire::actingAs($user)->test(BatchRun::class, ['batchId' => $batch->id])
+            ->call('setAction', 'i_03', 'draft_reply', true)
+            ->set('drafts.i_03', 'Balasan saya.')
+            ->call('setDecision', 'i_03', 'approve')
+            ->call('setAction', 'i_06', 'trash')
+            ->call('confirmTrash', 'i_06')
+            ->call('setAction', 'i_07', 'label_only')
+            ->call('setAction', 'i_04', 'label_only')
+            ->call('execute');
+        $this->runOperation($batch);
+
+        $sent = collect($this->agent->sent[0])->keyBy('item_id');
+        $this->assertSame(
+            ['item_id' => 'i_03', 'decision' => 'approve', 'action' => 'draft_reply', 'also_archive' => true, 'edited_draft_body' => 'Balasan saya.'],
+            $sent['i_03'],
+        );
+        $this->assertSame(['item_id' => 'i_06', 'decision' => 'approve', 'action' => 'trash', 'confirmed_trash' => true], $sent['i_06']);
+        // Usulan Sampah diganti label: tanpa konfirmasi Sampah.
+        $this->assertSame(['item_id' => 'i_07', 'decision' => 'approve', 'action' => 'label_only'], $sent['i_07']);
+        // Draf agen tidak ikut terkirim bila aksinya diganti.
+        $this->assertSame(['item_id' => 'i_04', 'decision' => 'approve', 'action' => 'label_only'], $sent['i_04']);
+    }
+
     public function test_setujui_semua_yang_aman_mengecualikan_trash_peringatan_dan_rendah(): void
     {
         $user = User::factory()->create();
@@ -291,7 +382,7 @@ class BatchPageTest extends TestCase
 
         $this->actingAs($user)->get(route('batch.show', $batch))
             ->assertOk()
-            ->assertSee('draf balasan, lalu arsipkan thread')
+            ->assertSee('buat draf balasan, lalu arsipkan')
             ->assertSee('Draf masih memuat placeholder PERSON yang tidak bisa dipulihkan.')
             ->assertSee('Keyakinan rendah')
             ->assertSee('perkiraan model, belum terkalibrasi')

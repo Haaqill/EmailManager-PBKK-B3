@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import TypeVar
 
+import keyring.errors
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
@@ -12,12 +13,14 @@ from app.gmail.auth import (
     ReauthRequired,
     auth_status,
     begin_login,
+    revoke_and_logout,
 )
 from app.gmail.factory import GmailConfigError, gmail_backend
 from app.server.errors import AgentError
 from app.server.manager import BatchManager
 from app.server.schemas import (
     AuthStatusResponse,
+    BeginLoginRequest,
     BeginLoginResponse,
     ExecuteBatchRequest,
     StartBatchRequest,
@@ -86,6 +89,12 @@ def create_router(manager: BatchManager) -> APIRouter:
     @router.post("/v1/auth/login", response_model=BeginLoginResponse)
     async def start_login(request: Request):
         user_id = await get_current_user(request)
+        # Body opsional: klien lama mengirim POST tanpa body.
+        body = (
+            await _parse_body(request, BeginLoginRequest)
+            if await request.body()
+            else BeginLoginRequest()
+        )
         try:
             backend = gmail_backend()
         except GmailConfigError:
@@ -95,10 +104,34 @@ def create_router(manager: BatchManager) -> APIRouter:
         if backend == "mock":
             return {"auth_url": _MOCK_AUTH_URL}
         try:
+            if body.login_hint:
+                return {"auth_url": begin_login(user_id, login_hint=body.login_hint)}
             return {"auth_url": begin_login(user_id)}
         except (OAuthConfigurationError, FileNotFoundError):
             raise AgentError(
                 503, "gmail_unavailable", "Gmail tidak tersedia."
             ) from None
+
+    @router.post("/v1/auth/logout", response_model=AuthStatusResponse)
+    async def logout(request: Request):
+        """Putuskan Gmail: cabut izin di Google dan hapus token dari keyring."""
+        user_id = await get_current_user(request)
+        try:
+            backend = gmail_backend()
+        except GmailConfigError:
+            raise AgentError(
+                503, "gmail_unavailable", "Gmail tidak tersedia."
+            ) from None
+        if manager.has_active_batch(user_id):
+            raise AgentError(409, "invalid_state", "Masih ada batch yang berjalan.")
+        if backend == "mock":
+            return {"status": "not_connected"}
+        try:
+            revoke_and_logout(user_id)
+        except (ReauthRequired, keyring.errors.KeyringError):
+            raise AgentError(
+                503, "gmail_unavailable", "Gmail tidak tersedia."
+            ) from None
+        return {"status": "not_connected"}
 
     return router

@@ -1,6 +1,7 @@
 """Koordinasi batch, runtime graph, dan pekerjaan latar belakang."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import logging
 import threading
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -30,6 +31,35 @@ _PRE_EXECUTION_STATES = (
     "drafting",
     "awaiting_review",
 )
+# Aksi kontrak → aksi internal PlanItem untuk aksi pengganti tanpa draf.
+_INTERNAL_ACTIONS = {"label_only": "keep", "archive": "archive", "trash": "trash"}
+# Status yang sedang memakai token Gmail; memutus Gmail ditolak selama status ini.
+_GMAIL_BUSY_STATES = ("queued", "scanning", "classifying", "drafting", "executing")
+
+
+def _effective_action(decision: ExecuteDecision, planned_action: str) -> str:
+    """Aksi yang benar-benar dijalankan: pilihan pengguna, atau usulan agen."""
+    return decision.action or planned_action
+
+
+def _decision_is_valid(decision: ExecuteDecision, planned_action: str) -> bool:
+    fields = decision.model_fields_set
+    if decision.decision != "approve":
+        # Penolakan tidak membawa aksi, draf, atau konfirmasi apa pun.
+        return not fields & {"edited_draft_body", "action", "also_archive"}
+    action = _effective_action(decision, planned_action)
+    if "edited_draft_body" in fields and action != "draft_reply":
+        return False
+    if "also_archive" in fields and decision.action != "draft_reply":
+        return False
+    # Draf yang tidak disusun agen harus ditulis pengguna (tidak boleh kosong).
+    if (
+        action == "draft_reply"
+        and planned_action != "draft_reply"
+        and not (decision.edited_draft_body or "").strip()
+    ):
+        return False
+    return True
 
 
 class BatchCancelled(Exception):
@@ -66,6 +96,10 @@ class _BatchRuntime:
     thread_to_item: dict[str, str] = field(default_factory=dict)
     plan_by_item: dict[str, InboxPlanItem] = field(default_factory=dict)
     models: list[dict[str, Any]] = field(default_factory=list)
+    # Status kegiatan untuk UI (kontrak bagian 5, field progress): nama langkah, hitungan,
+    # dan waktu saja.
+    progress: list[dict[str, Any]] = field(default_factory=list)
+    fallback: dict[str, str] | None = None
 
 
 class BatchManager:
@@ -126,16 +160,37 @@ class BatchManager:
             raise
         return {"batch_id": batch_id, "status": "queued"}
 
+    def has_active_batch(self, user_id: str) -> bool:
+        """Apakah user punya batch yang sedang membaca atau mengubah Gmail.
+
+        Batch yang menunggu review tidak dihitung: belum ada akses Gmail yang berjalan,
+        dan eksekusi setelah izin dicabut gagal dengan jelas. Laravel memblokir lebih
+        ketat (semua batch aktif) dengan pesan untuk pengguna.
+        """
+        with self._lock:
+            batch_ids = list(self._runtimes)
+        for batch_id in batch_ids:
+            record = self.registry.get(batch_id, user_id)
+            if record is not None and record["status"] in _GMAIL_BUSY_STATES:
+                return True
+        return False
+
     def get_batch(self, batch_id: str, user_id: str) -> dict[str, Any]:
         record = self._require_owned(batch_id, user_id)
         status = record["status"]
         plan = None
         report = None
         models: list[dict[str, Any]] = []
+        progress: dict[str, Any] | None = None
         with self._lock:
             runtime = self._runtimes.get(batch_id)
             if runtime is not None:
                 models = list(runtime.models)
+                if runtime.progress:
+                    progress = {
+                        "steps": [dict(step) for step in runtime.progress],
+                        "fallback": dict(runtime.fallback) if runtime.fallback else None,
+                    }
             if status == "awaiting_review" and runtime is not None:
                 if runtime.plan_snapshot is not None:
                     plan = runtime.plan_snapshot.model_dump(mode="json")
@@ -154,7 +209,28 @@ class BatchManager:
         }
         if models:
             payload["models"] = models
+        if progress is not None:
+            payload["progress"] = progress
         return payload
+
+    def _record_progress(
+        self, runtime: _BatchRuntime, llm: Any, step: str, done: int, total: int
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            last = runtime.progress[-1] if runtime.progress else None
+            if last is not None and last["step"] == step:
+                last["done"], last["total"] = done, total
+            else:
+                runtime.progress.append(
+                    {"step": step, "done": done, "total": total, "at": now}
+                )
+            # Peralihan ke model cadangan dicatat sekali, saat pertama terlihat.
+            if runtime.fallback is None:
+                for model in getattr(llm, "used_models", []):
+                    if model.get("fallback"):
+                        runtime.fallback = {"provider": model["provider"], "at": now}
+                        break
 
     def execute(
         self, batch_id: str, user_id: str, request: ExecuteBatchRequest
@@ -167,10 +243,7 @@ class BatchManager:
                 raise AgentError(422, "invalid_request", "Permintaan tidak valid.")
             if decision.item_id in decisions_by_item:
                 raise AgentError(422, "invalid_request", "Permintaan tidak valid.")
-            if "edited_draft_body" in decision.model_fields_set and (
-                decision.decision != "approve"
-                or item_actions[decision.item_id] != "draft_reply"
-            ):
+            if not _decision_is_valid(decision, item_actions[decision.item_id]):
                 raise AgentError(422, "invalid_request", "Permintaan tidak valid.")
             decisions_by_item[decision.item_id] = decision
 
@@ -294,13 +367,18 @@ class BatchManager:
                     result["draft_id"],
                     result["actions_ok"],
                     result["actions_failed"],
+                    result.get("failures", []),
                 )
+
+            def on_progress(step: str, done: int, total: int) -> None:
+                self._record_progress(runtime, llm, step, done, total)
 
             graph = InboxGraph(
                 llm,
                 gmail_client,
                 on_stage=on_stage,
                 on_item_result=on_item_result,
+                on_progress=on_progress,
             )
             runtime.graph = graph
             plan = graph.start(batch_id, max_results)
@@ -390,40 +468,56 @@ class BatchManager:
                     for item in plan_snapshot.items
                     if item.item_id == decision.item_id
                 )
-                if (
-                    snapshot_item.requires_confirmation
-                    and not decision.confirmed_trash
-                ):
+                # Konfirmasi Sampah mengikuti aksi akhir, bukan usulan awal: usulan Sampah
+                # yang diganti arsip tidak butuh konfirmasi, dan sebaliknya.
+                action = _effective_action(decision, snapshot_item.action)
+                is_trash = action == "trash"
+                if is_trash and not decision.confirmed_trash:
                     continue
-                if decision.edited_draft_body is not None:
-                    edited = plan_item.model_copy(
-                        update={
-                            "draft_body": redact(
-                                decision.edited_draft_body, pii_map
-                            ),
-                            "needs_reply": True,
-                        }
-                    )
-                    edited = InboxPlanItem.model_validate(edited.model_dump())
-                    internal_decisions.append(
-                        ReviewDecision(
-                            thread_id=thread_id,
-                            status="edited",
-                            edited=edited,
-                        )
-                    )
-                else:
+                confirmed_trash = bool(is_trash and decision.confirmed_trash)
+                if decision.action is None and decision.edited_draft_body is None:
                     internal_decisions.append(
                         ReviewDecision(
                             thread_id=thread_id,
                             status="approved",
-                            # Sudah dicek di atas: item trash tanpa konfirmasi tidak sampai sini.
-                            confirmed_trash=bool(
-                                snapshot_item.requires_confirmation
-                                and decision.confirmed_trash
-                            ),
+                            confirmed_trash=confirmed_trash,
                         )
                     )
+                    continue
+                if decision.action is None:
+                    # Hanya isi draf yang diubah; aksi usulan (termasuk arsip) tetap.
+                    update = {
+                        "draft_body": redact(decision.edited_draft_body, pii_map),
+                        "needs_reply": True,
+                    }
+                elif action == "draft_reply":
+                    body = (
+                        redact(decision.edited_draft_body, pii_map)
+                        if decision.edited_draft_body is not None
+                        else plan_item.draft_body
+                    )
+                    update = {
+                        "action": "archive" if decision.also_archive else "keep",
+                        "draft_body": body,
+                        "needs_reply": True,
+                    }
+                else:
+                    update = {
+                        "action": _INTERNAL_ACTIONS[action],
+                        "draft_body": None,
+                        "needs_reply": False,
+                    }
+                edited = InboxPlanItem.model_validate(
+                    plan_item.model_copy(update=update).model_dump()
+                )
+                internal_decisions.append(
+                    ReviewDecision(
+                        thread_id=thread_id,
+                        status="edited",
+                        edited=edited,
+                        confirmed_trash=confirmed_trash,
+                    )
+                )
 
             graph.resume(batch_id, internal_decisions)
             if not self.registry.transition(batch_id, ["executing"], "done"):

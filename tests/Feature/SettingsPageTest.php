@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\BatchStatus;
 use App\Livewire\BatchIndex;
 use App\Livewire\GmailConnection;
 use App\Livewire\LlmStatus;
@@ -27,7 +28,12 @@ class UnreachableAgentClient extends FakeAgentClient
         throw new AgentUnavailable('mati', agentCode: $this->agentCode);
     }
 
-    public function startGmailLogin(int $userId): array
+    public function startGmailLogin(int $userId, ?string $loginHint = null): array
+    {
+        throw new AgentUnavailable('mati', agentCode: $this->agentCode);
+    }
+
+    public function disconnectGmail(int $userId): array
     {
         throw new AgentUnavailable('mati', agentCode: $this->agentCode);
     }
@@ -179,6 +185,76 @@ class SettingsPageTest extends TestCase
         $component->set('authUrl', null)->call('connect')
             ->assertSet('authUrl', null)
             ->assertSee('Terlalu sering mencoba');
+    }
+
+    public function test_hubungkan_menyarankan_email_akun_ke_google(): void
+    {
+        $user = User::factory()->create(['email' => 'andi@example.test']);
+        $this->actingAs($user);
+        $agent = new class () extends FakeAgentClient {
+            public array $hints = [];
+
+            public function startGmailLogin(int $userId, ?string $loginHint = null): array
+            {
+                $this->hints[] = $loginHint;
+
+                return parent::startGmailLogin($userId, $loginHint);
+            }
+        };
+        $this->app->instance(AgentClient::class, $agent);
+
+        Livewire::test(GmailConnection::class)
+            ->assertSee('andi@example.test')
+            ->call('connect');
+
+        $this->assertSame(['andi@example.test'], $agent->hints);
+    }
+
+    public function test_putuskan_gmail(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $component = Livewire::test(GmailConnection::class)
+            ->assertDontSee('Putuskan Gmail')
+            ->call('connect');
+        $this->travel(5)->seconds();
+
+        $component->call('refreshStatus')
+            ->assertSet('status', 'connected')
+            ->assertSee('Putuskan Gmail')
+            ->call('disconnect')
+            ->assertSet('status', 'not_connected')
+            ->assertSet('errorMessage', null)
+            ->assertSee('Hubungkan Gmail')
+            ->assertDontSee('Putuskan Gmail');
+
+        // Status dari agen juga sudah terputus, bukan hanya di komponen.
+        Livewire::test(GmailConnection::class)->assertSet('status', 'not_connected');
+    }
+
+    public function test_putuskan_gmail_ditolak_selama_proses_email_aktif(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $component = Livewire::test(GmailConnection::class)->call('connect');
+        $this->travel(5)->seconds();
+        $component->call('refreshStatus')->assertSet('status', 'connected');
+        $batch = $user->batches()->create(['agent_batch_id' => 'b_aktif', 'status' => BatchStatus::AwaitingReview]);
+
+        $component->call('disconnect')
+            ->assertSet('status', 'connected')
+            ->assertSee("Proses email #{$batch->id} belum selesai");
+    }
+
+    public function test_putuskan_gmail_saat_agen_mati(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->app->instance(AgentClient::class, new UnreachableAgentClient());
+
+        Livewire::test(GmailConnection::class)
+            ->set('status', 'connected')
+            ->call('disconnect')
+            ->assertSet('status', 'connected')
+            ->assertSee('Gmail belum bisa diputus');
     }
 
     // ------------------------------------------------------------- LLM

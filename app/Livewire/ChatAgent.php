@@ -38,6 +38,9 @@ class ChatAgent extends Component
 
     public const RATE_WINDOW_SECONDS = 60;
 
+    /** Nama provider LLM untuk status kegiatan di UI. */
+    private const PROVIDER_NAMES = ['senopati' => 'Senopati', 'ollama' => 'Ollama (lokal)'];
+
     public const ERROR_UNAVAILABLE = 'Layanan AI sedang tidak tersedia. Pesan Anda sudah tersimpan; silakan coba lagi.';
 
     #[Locked]
@@ -135,16 +138,29 @@ class ChatAgent extends Component
 
         $tools = app(ChatTools::class);
 
+        // Status kegiatan (bukan isi pemikiran model): provider yang dihubungi, peralihan ke
+        // cadangan, memahami permintaan, dan memulai proses email.
+        $status = fn (string $text) => $this->stream(content: $text, replace: true, name: 'thinkingIndicator');
+        $previous = null;
+        $onProvider = function (string $provider, int $index) use ($status, &$previous): void {
+            $name = self::PROVIDER_NAMES[$provider] ?? $provider;
+            $status($index === 0 || $previous === null
+                ? "Menghubungi {$name}…"
+                : "{$previous} tidak merespons, mencoba {$name}…");
+            $previous = $name;
+        };
+
         try {
-            $stream = $llm->stream($conversation->buildMessagesFromHistory($session, withTools: true), $tools->definitions());
+            $stream = $llm->stream(
+                $conversation->buildMessagesFromHistory($session, withTools: true),
+                $tools->definitions(),
+                $onProvider,
+            );
+            $status('Menunggu jawaban dari ' . $previous . '…');
 
             // LlmStream hanya memberi tanda mulai/selesai berpikir, bukan teks reasoning.
-            $onReasoning = function (bool $thinking): void {
-                $this->stream(
-                    content: $thinking ? 'Sedang berpikir…' : '',
-                    replace: true,
-                    name: 'thinkingIndicator',
-                );
+            $onReasoning = function (bool $thinking) use ($status): void {
+                $status($thinking ? 'Memahami permintaan…' : '');
             };
             foreach ($stream->deltas($onReasoning) as $chunk) {
                 // wire:stream menyisipkan HTML; keluaran model wajib di-escape.
@@ -159,6 +175,9 @@ class ChatAgent extends Component
             return;
         }
 
+        if ($stream->toolCalls() !== []) {
+            $status('Memulai proses email…');
+        }
         $outcome = $stream->toolCalls() === [] ? null : $tools->run(auth()->user(), $stream->toolCalls());
         if ($outcome === null && trim($result->content) === '') {
             // Hanya tool yang tidak dikenal: tidak ada yang bisa ditampilkan.

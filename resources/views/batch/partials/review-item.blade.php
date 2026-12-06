@@ -1,4 +1,5 @@
 @use('App\Enums\PlanAction')
+@use('App\Enums\PlanCategory')
 @use('App\Enums\PlanConfidence')
 @use('App\Enums\PlanDecision')
 @php
@@ -7,8 +8,20 @@
     $choice = $btn . ' flex-1 sm:flex-none';   // Setujui/Tolak: berdampingan selebar kartu di mobile
     $review = $item->review_data ?? [];
     $warnings = $review['warnings'] ?? [];
-    $isTrash = $item->action === PlanAction::Trash || ($review['requires_confirmation'] ?? false);
+    $isTrash = $item->needsTrashConfirmation();
     $alsoArchive = (bool) ($review['also_archive'] ?? false);
+    $effective = $item->effectiveAction();
+    $changed = $item->chosen_action !== null;
+    // Pilihan aksi: draf + arsip adalah satu pilihan tersendiri.
+    $actionOptions = [
+        'label_only' => 'Beri label saja',
+        'archive' => 'Beri label dan arsipkan',
+        'draft_reply' => 'Buat draf balasan',
+        'draft_reply_archive' => 'Buat draf balasan, lalu arsipkan',
+        'trash' => 'Pindahkan ke Sampah',
+    ];
+    $currentOption = $effective === PlanAction::DraftReply && $item->effectiveAlsoArchive() ? 'draft_reply_archive' : $effective->value;
+    $originalOption = $item->action === PlanAction::DraftReply && $alsoArchive ? 'draft_reply_archive' : $item->action->value;
     $confidence = PlanConfidence::tryFrom((string) ($review['confidence'] ?? ''));
     $draft = $review['draft'] ?? null;
     $key = 'item-' . $item->item_id;
@@ -29,13 +42,26 @@
     </div>
 
     <p class="mt-3 text-sm text-slate-800">
-        <span class="font-medium">Aksi usulan:</span>
-        @if ($item->action === PlanAction::DraftReply && $alsoArchive)
-            draf balasan, lalu arsipkan thread
-        @else
-            {{ Str::lower($item->action->label()) }}
-        @endif
+        <span class="font-medium">Aksi usulan agen:</span>
+        <span @class(['line-through text-slate-500' => $changed])>{{ Str::lower($actionOptions[$originalOption]) }}</span>
     </p>
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+        <label for="{{ $key }}-aksi" class="text-sm font-medium text-slate-700">{{ $changed ? 'Aksi pilihan Anda' : 'Ubah aksi' }}</label>
+        <select id="{{ $key }}-aksi"
+                @change="const v = $event.target.value; $wire.setAction({{ $idJs }}, v === 'draft_reply_archive' ? 'draft_reply' : v, v === 'draft_reply_archive')"
+                class="min-h-10 rounded-md border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+            @foreach ($actionOptions as $value => $label)
+                <option value="{{ $value }}" @selected($value === $currentOption)>{{ $label }}{{ $value === $originalOption ? ' (usulan agen)' : '' }}</option>
+            @endforeach
+        </select>
+        @if ($changed)
+            <button type="button"
+                    wire:click="setAction({{ $idJs }}, '{{ $item->action->value }}', {{ $alsoArchive ? 'true' : 'false' }})"
+                    class="{{ $btn }} bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-100">
+                Kembalikan ke usulan
+            </button>
+        @endif
+    </div>
     @if (($review['reason'] ?? '') !== '')
         <p class="mt-1 break-words text-sm text-slate-600"><span class="font-medium text-slate-700">Alasan:</span> {{ $review['reason'] }}</p>
     @endif
@@ -59,27 +85,35 @@
         </ul>
     @endif
     @if ($isTrash)
-        <p class="mt-3 text-sm text-amber-900">Item ini akan dipindahkan ke Sampah. Menyetujuinya butuh konfirmasi.</p>
+        <p class="mt-3 text-sm text-amber-900">
+            Item ini akan dipindahkan ke Sampah Gmail (bisa dipulihkan selama 30 hari). Menyetujuinya butuh konfirmasi.
+            @if ($item->category !== PlanCategory::Spam) Agen tidak menganggap email ini Spam. @endif
+        </p>
     @endif
 
-    @if ($item->action === PlanAction::DraftReply && $draft)
+    @if ($effective === PlanAction::DraftReply && $item->review_data !== null)
         <div class="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3">
             <p class="text-xs text-slate-500">Draf hanya dibuat di Gmail, tidak dikirim.</p>
-            <dl class="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
-                <dt class="font-medium text-slate-700">Kepada</dt>
-                <dd class="break-words text-slate-800">{{ $draft['to'] ?? '' }}</dd>
-                <dt class="font-medium text-slate-700">Subjek</dt>
-                <dd class="break-words text-slate-800">{{ $draft['subject'] ?? '' }}</dd>
-            </dl>
+            @if ($item->hasAgentDraft() && $draft)
+                <dl class="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
+                    <dt class="font-medium text-slate-700">Kepada</dt>
+                    <dd class="break-words text-slate-800">{{ $draft['to'] ?? '' }}</dd>
+                    <dt class="font-medium text-slate-700">Subjek</dt>
+                    <dd class="break-words text-slate-800">{{ $draft['subject'] ?? '' }}</dd>
+                </dl>
+            @else
+                <p class="mt-1 text-sm text-slate-700">Agen tidak menyusun draf untuk email ini. Tulis balasan Anda; draf dibuat sebagai balasan untuk pengirim email ini.</p>
+            @endif
             <label for="{{ $key }}-draf" class="mt-3 block text-sm font-medium text-slate-700">Isi draf</label>
             <textarea id="{{ $key }}-draf" rows="5" maxlength="{{ \App\Livewire\BatchRun::DRAFT_MAX }}"
+                      placeholder="{{ $item->hasAgentDraft() ? '' : 'Tulis isi balasan…' }}"
                       wire:model.blur="drafts.{{ $item->item_id }}"
                       @error('drafts.' . $item->item_id) aria-invalid="true" aria-describedby="{{ $key }}-galat" @enderror
                       class="mt-1 block w-full whitespace-pre-wrap rounded-md border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"></textarea>
             @error('drafts.' . $item->item_id)
                 <p id="{{ $key }}-galat" class="mt-1 text-sm text-red-700">{{ $message }}</p>
             @enderror
-            @if ($item->edited_draft_body !== null)
+            @if ($item->edited_draft_body !== null && $item->hasAgentDraft())
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span class="text-xs text-slate-500">Draf sudah Anda ubah.</span>
                     <button type="button" wire:click="resetDraft({{ $idJs }})"

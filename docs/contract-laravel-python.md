@@ -67,7 +67,7 @@ Catatan pemetaan nama dan nilai:
 
 | Kelompok | Isi | Umur |
 |---|---|---|
-| **Kekal** | `batches` (`agent_batch_id`, `status`, `plan_version`, `filters`, `summary` berisi angka saja, `finished_at`) dan kolom `batch_plan_items` selain dua kolom sementara: `item_id`, `thread_id`, `subject` (maks. 255 karakter), `from_name`, `category`, `priority`, `action`, `decision`, `result_status`, `applied` (hanya nama label, flag arsip, `draft_id`) | selama riwayat disimpan |
+| **Kekal** | `batches` (`agent_batch_id`, `status`, `plan_version`, `filters`, `summary` berisi angka saja, `finished_at`) dan kolom `batch_plan_items` selain dua kolom sementara: `item_id`, `thread_id`, `subject` (maks. 255 karakter), `from_name`, `category`, `priority`, `action`, `decision`, `result_status`, `applied` (hanya nama label, flag arsip, `draft_id`, dan alasan gagal berupa enum) | selama riwayat disimpan |
 | **Sementara** | `review_data` (`also_archive`, `reason`, `confidence`, `draft{to,subject,body}`, `warnings[]`, `requires_confirmation`, `attachments`) dan `edited_draft_body` | dikosongkan saat batch `done`/`failed`/`cancelled`/`expired` |
 | **Tidak disimpan** | isi email, snippet | — |
 
@@ -127,11 +127,22 @@ contoh lengkap ada di `tests/Fixtures/agent/`.
   `ollama`, `campus` (satu endpoint tanpa `LLM_PROVIDERS`), atau `mock`; `fallback` true bila
   model itu dipakai karena provider sebelumnya tidak tersedia. Dikirim selama batch masih ada di
   memori agen; Laravel menyimpan nilai terakhir. Tidak memuat alamat atau kunci.
+- `progress` opsional: status kegiatan agen untuk UI, dikirim selama batch ada di memori agen.
+  Bentuknya `{"steps": [{"step", "done", "total", "at"}], "fallback": {"provider", "at"} | null}`.
+  `step` salah satu `scan`, `classify`, `draft`, `plan`, `execute`; `done`/`total` hitungan
+  "x dari N"; `at` waktu ISO-8601 langkah itu dimulai. Satu entri per langkah, diperbarui di
+  tempat. `fallback` terisi sekali saat model cadangan pertama kali dipakai. Tidak memuat ID
+  thread, subjek, atau isi email. Laravel menyimpan nilai terakhir di `batches.progress` dan
+  mengabaikan entri yang tidak dikenal.
 - `expired` hanya dipakai Laravel. Payload agen dengan status itu ditolak.
 - Nilai enum yang tidak valid membuat `InvalidAgentPayload` dilempar, dan tidak ada baris yang
   tersimpan.
 - Dari `report.summary` hanya nilai angka yang disimpan. Dari `applied` hanya `labels`,
   `archived`, dan `draft_id`.
+- `report.results[].failures` opsional, hanya ada bila ada aksi yang gagal:
+  `[{"step": "label|archive|draft|trash", "code": "validation|not_found|not_allowed|internal"}]`.
+  Tidak memuat pesan galat atau isi email. `internal` mencakup galat Gmail dan jaringan. Laravel
+  menyimpannya di `applied.failures` dan mengabaikan nilai di luar enum.
 
 ## 6. Perintah Laravel → agen (tahap 2, dikunci 23 Nov 2026)
 
@@ -166,15 +177,16 @@ menunggu hasil percobaan `native:build` (bagian 7).
 | `execute(userId, agentBatchId, planVersion, decisions)` | `POST /v1/batches/{id}/execute` | `{"plan_version": n, "decisions": [...]}` | 202 `{"status": "executing"}` |
 | `cancel(userId, agentBatchId)` | `POST /v1/batches/{id}/cancel` | — | 202 `{"status": "cancelled"}` |
 | *(baru)* status Gmail | `GET /v1/auth/status` | — | 200 `{"status": "connected\|not_connected\|expired"}` |
-| *(baru)* mulai login Gmail | `POST /v1/auth/login` | — | 200 `{"auth_url": "https://accounts.google.com/…"}` |
+| `startGmailLogin(userId, loginHint?)` | `POST /v1/auth/login` | opsional `{"login_hint": "email"}` | 200 `{"auth_url": "https://accounts.google.com/…"}` |
+| `disconnectGmail(userId)` | `POST /v1/auth/logout` | — | 200 `{"status": "not_connected"}` |
 
 - `startBatch` dan `execute` langsung kembali (202); pekerjaan berjalan di latar belakang agen.
   Tidak ada endpoint yang menunggu LLM atau Gmail.
 - `execute` pada batch `executing`/`done` mengembalikan 202 tanpa mengeksekusi ulang (idempoten).
 - `cancel` pada batch yang sudah `cancelled` mengembalikan 202. `cancel` pada batch `executing`,
   `done`, atau `failed` → 409 `invalid_state`.
-- Dua operasi auth ditambahkan ke `AgentClient` (nama metode ditentukan saat implementasi) dan
-  diimplementasikan juga oleh `FakeAgentClient`.
+- Operasi auth (`getGmailStatus`, `startGmailLogin`, `disconnectGmail`) juga diimplementasikan
+  oleh `FakeAgentClient`.
 
 ### c. Galat
 
@@ -231,6 +243,14 @@ isi email, alamat email, atau token.
   (`wire:poll`) sampai `connected`.
 - `expired`: refresh token dicabut atau kedaluwarsa; pengguna login ulang.
 - Token Gmail tidak pernah keluar dari agen. Respons status hanya berisi `status`.
+- `login_hint` (opsional, maks. 254 karakter, harus berbentuk email): Laravel mengirim email akun
+  AGIM agar Google langsung memilih akun itu. Hanya petunjuk; pengguna tetap bisa memilih akun
+  lain. POST tanpa body tetap diterima.
+- `POST /v1/auth/logout` (Putuskan Gmail): agen membatalkan login yang masih menunggu, mencabut
+  token di Google (`oauth2.googleapis.com/revoke`), lalu menghapus token dari keyring. Ditolak
+  409 `invalid_state` bila user itu punya batch yang sedang memakai Gmail (`queued` sampai
+  `drafting`, atau `executing`). Laravel memblokir lebih awal untuk semua batch aktif, termasuk
+  `awaiting_review`. Di mode mock tidak ada yang dihapus.
 
 ### g. Keputusan item (`execute`)
 
@@ -240,7 +260,9 @@ Bentuk `decisions`:
 [
   { "item_id": "i_01", "decision": "approve", "edited_draft_body": "…" },
   { "item_id": "i_02", "decision": "reject" },
-  { "item_id": "i_07", "decision": "approve", "confirmed_trash": true }
+  { "item_id": "i_07", "decision": "approve", "confirmed_trash": true },
+  { "item_id": "i_03", "decision": "approve", "action": "draft_reply", "also_archive": true,
+    "edited_draft_body": "…" }
 ]
 ```
 
@@ -250,8 +272,18 @@ Bentuk `decisions`:
   (maks. 10.000 karakter).
 - Agen hanya mengusulkan `trash` untuk kategori Spam. Trash memindahkan thread ke Sampah Gmail
   (`users.threads.trash`, bisa dipulihkan 30 hari), tidak pernah menghapus permanen.
-- `confirmed_trash: true` wajib untuk item `requires_confirmation` yang disetujui. Agen tidak
-  menjalankan trash tanpa flag ini.
+- `confirmed_trash: true` wajib untuk item yang aksi akhirnya `trash`. Agen tidak menjalankan
+  trash tanpa flag ini; item seperti itu menjadi `skipped`.
+- `action` (opsional, hanya untuk `approve`): aksi pengganti pilihan pengguna, salah satu
+  `label_only`, `archive`, `draft_reply`, `trash`. Tanpa field ini, aksi usulan agen yang
+  dijalankan. Konfirmasi Sampah mengikuti aksi akhir: usulan `trash` yang diganti `archive` tidak
+  butuh `confirmed_trash`, sedangkan `trash` pilihan pengguna untuk email non-Spam tetap butuh.
+- `also_archive` (opsional) hanya boleh bersama `action: "draft_reply"`.
+- `draft_reply` untuk item yang tidak punya draf agen wajib membawa `edited_draft_body` yang
+  tidak kosong (draf ditulis pengguna). Aksi pengganti selain draf membuang draf agen.
+- Keputusan yang melanggar aturan di atas, atau `reject` yang membawa `action`/`also_archive`/
+  `edited_draft_body`, ditolak 422 `invalid_request` tanpa mengubah status batch.
+- Laravel menyimpan pilihan di `chosen_action` dan `chosen_also_archive` (kekal, hanya enum).
 - `execute` idempoten: panggilan ulang pada batch `executing`/`done` tidak mengeksekusi ulang.
 - Sebelum `execute`, Laravel mengambil `getBatch` terbaru. Bila `plan_version` berubah atau status
   bukan `awaiting_review`, Laravel tidak mengeksekusi, mereset keputusan, dan meminta pengguna
@@ -286,3 +318,7 @@ Belum diambil:
 | 23 Nov 2026 | Bagian 6 dikunci: autentikasi `AGENT_TOKEN` dan `X-User-Id`, endpoint batch dan auth, kode galat, timeout dan polling, perilaku saat agen restart (semua batch yang belum selesai menjadi `failed`, karena `pii_map` tidak disimpan), alur login Gmail. Cara menyalakan agen masih menunggu `native:build`. |
 | 28 Nov 2026 | Bagian 6g: agen mengusulkan `trash` hanya untuk Spam; trash berarti Sampah Gmail (bisa dipulihkan), bukan hapus permanen. Bentuk data tidak berubah. |
 | 29 Nov 2026 | Bagian 5: field opsional `models` pada status batch. Agen bisa memakai beberapa provider berurutan (`LLM_PROVIDERS`). |
+| 6 Des 2026 | Bagian 6b dan 6f: `POST /v1/auth/logout` (Putuskan Gmail) dan `login_hint` opsional pada `POST /v1/auth/login`. |
+| 6 Des 2026 | Bagian 5: field opsional `report.results[].failures` (alasan gagal per langkah, enum). |
+| 6 Des 2026 | Bagian 6g: aksi pengganti per item (`action`, `also_archive`), draf tulisan pengguna, dan Sampah untuk email non-Spam dengan konfirmasi. |
+| 6 Des 2026 | Bagian 5: field opsional `progress` (status kegiatan agen per langkah dan peralihan ke model cadangan). |

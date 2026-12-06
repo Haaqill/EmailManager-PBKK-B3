@@ -112,6 +112,63 @@ class BatchSyncServiceTest extends TestCase
         $this->assertSame(PlanDecision::Pending, $trash->decision);
     }
 
+    public function test_status_kegiatan_disaring_dan_ditampilkan(): void
+    {
+        $payload = $this->fixture('batch_awaiting_review');
+        $payload['status'] = 'classifying';
+        $payload['plan'] = null;
+        $payload['progress'] = [
+            'steps' => [
+                ['step' => 'scan', 'done' => 5, 'total' => 5, 'at' => '2026-12-06T01:00:00+00:00'],
+                ['step' => 'classify', 'done' => 3, 'total' => 5, 'at' => '2026-12-06T01:00:04+00:00'],
+                ['step' => 'baca isi: rahasia', 'done' => 1, 'total' => 1, 'at' => '2026-12-06T01:00:05+00:00'],
+                ['step' => 'draft', 'done' => 1, 'total' => 1, 'at' => 'bukan waktu'],
+            ],
+            'fallback' => ['provider' => 'ollama', 'at' => '2026-12-06T01:00:02+00:00'],
+        ];
+
+        $batch = $this->sync->sync($this->user->id, $payload);
+
+        $this->assertSame(['scan', 'classify'], array_column($batch->progress['steps'], 'step'));
+        $this->assertSame('ollama', $batch->progress['fallback']['provider']);
+
+        // Payload berikutnya tanpa progress tidak menghapus status terakhir.
+        unset($payload['progress']);
+        $this->assertCount(2, $this->sync->sync($this->user->id, $payload)->progress['steps']);
+
+        $html = view('batch.partials.activity', ['batch' => $batch, 'status' => $batch->status, 'operation' => null])->render();
+        $this->assertStringContainsString('Mengklasifikasi email 3 dari 5…', $html);
+        $this->assertStringContainsString('Membaca 5 email terbaru dan menyamarkan data pribadi', $html);
+        // Jam ditampilkan di zona waktu aplikasi (Asia/Jakarta = UTC+7).
+        $this->assertStringContainsString('08.00.04', $html);
+        $this->assertStringContainsString('beralih ke model cadangan Ollama (lokal)', $html);
+        $this->assertStringNotContainsString('rahasia', $html);
+    }
+
+    public function test_alasan_gagal_hanya_enum_dan_tampil_di_laporan(): void
+    {
+        $this->sync->sync($this->user->id, $this->fixture('batch_awaiting_review'));
+        $payload = $this->fixture('batch_done');
+        $payload['report']['results'][0]['status'] = 'failed';
+        $payload['report']['results'][0]['failures'] = [
+            ['step' => 'draft', 'code' => 'not_found'],
+            ['step' => 'draft', 'code' => 'Detail rahasia dari Gmail'],
+            ['step' => 'kirim', 'code' => 'internal'],
+            'bukan-array',
+        ];
+
+        $batch = $this->sync->sync($this->user->id, $payload);
+        $item = $this->item($batch, $payload['report']['results'][0]['item_id']);
+
+        $this->assertSame([['step' => 'draft', 'code' => 'not_found']], $item->applied['failures']);
+        $html = view('batch.partials.report', [
+            'items' => collect([$item]),
+            'resultCounts' => ['Gagal' => 1],
+        ])->render();
+        $this->assertStringContainsString('Membuat draf gagal: thread tidak ditemukan di Gmail', $html);
+        $this->assertStringNotContainsString('Detail rahasia', $html);
+    }
+
     public function test_sync_done_clears_transient_data_and_keeps_permanent_columns(): void
     {
         $batch = $this->sync->sync($this->user->id, $this->fixture('batch_awaiting_review'));

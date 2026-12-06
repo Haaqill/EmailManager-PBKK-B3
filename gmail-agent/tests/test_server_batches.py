@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from concurrent.futures import Executor, Future
 from pathlib import Path
@@ -839,5 +840,259 @@ def test_status_batch_menyertakan_model_yang_dipakai(tmp_path):
             assert payload["models"] == [
                 {"provider": "mock", "model": "dataset-llm", "fallback": False}
             ]
+    finally:
+        registry.close()
+
+
+def test_logout_mock_dan_gmail_mencabut_izin(tmp_path, monkeypatch):
+    app, registry, _ = _buat_app(tmp_path / "logout.sqlite")
+    dicabut = []
+    monkeypatch.setattr(routes_module, "revoke_and_logout", dicabut.append)
+    try:
+        with TestClient(app) as client:
+            mock = client.post("/v1/auth/logout", headers=_headers())
+            monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+            gmail = client.post("/v1/auth/logout", headers=_headers("7"))
+
+        assert mock.status_code == 200
+        assert mock.json() == {"status": "not_connected"}
+        assert gmail.status_code == 200
+        assert gmail.json() == {"status": "not_connected"}
+        # Mode mock tidak menyentuh keyring; mode gmail mencabut milik user itu saja.
+        assert dicabut == ["7"]
+    finally:
+        registry.close()
+
+
+def test_logout_ditolak_selama_batch_membaca_gmail(tmp_path, monkeypatch):
+    executor = QueuedExecutor()
+    app, registry, _ = _buat_app(tmp_path / "logout-aktif.sqlite", executor=executor)
+    dicabut = []
+    monkeypatch.setattr(routes_module, "revoke_and_logout", dicabut.append)
+    monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+    try:
+        with TestClient(app) as client:
+            client.post("/v1/batches", headers=_headers(), json={})
+            ditolak = client.post("/v1/auth/logout", headers=_headers())
+            user_lain = client.post("/v1/auth/logout", headers=_headers("99"))
+
+        assert ditolak.status_code == 409
+        assert ditolak.json()["error"]["code"] == "invalid_state"
+        assert user_lain.status_code == 200
+        assert dicabut == ["99"]
+    finally:
+        registry.close()
+
+
+def test_login_hint_diteruskan_dan_divalidasi(tmp_path, monkeypatch):
+    app, registry, _ = _buat_app(tmp_path / "login-hint.sqlite")
+    panggilan = []
+
+    def begin(user_id, **kwargs):
+        panggilan.append((user_id, kwargs))
+        return "https://accounts.google.com/o/oauth2/v2/auth?x=1"
+
+    monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+    monkeypatch.setattr(routes_module, "begin_login", begin)
+    try:
+        with TestClient(app) as client:
+            tanpa_body = client.post("/v1/auth/login", headers=_headers())
+            dengan_hint = client.post(
+                "/v1/auth/login",
+                headers=_headers(),
+                json={"login_hint": "andi@example.test"},
+            )
+            salah = client.post(
+                "/v1/auth/login", headers=_headers(), json={"login_hint": "bukan email"}
+            )
+            field_asing = client.post(
+                "/v1/auth/login", headers=_headers(), json={"lain": 1}
+            )
+
+        assert tanpa_body.status_code == 200
+        assert dengan_hint.status_code == 200
+        assert panggilan == [
+            ("42", {}),
+            ("42", {"login_hint": "andi@example.test"}),
+        ]
+        assert salah.status_code == 422
+        assert field_asing.status_code == 422
+    finally:
+        registry.close()
+
+
+def _mulai_dan_ambil_plan(client, jumlah: int = 3):
+    started = client.post(
+        "/v1/batches", json={"filters": {"max_results": jumlah}}, headers=_headers()
+    )
+    batch_id = started.json()["batch_id"]
+    payload = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+    return batch_id, PlanSnapshot.model_validate(payload["plan"]).items
+
+
+def test_aksi_pengganti_dijalankan_sesuai_pilihan_pengguna(tmp_path):
+    app, registry, klien_gmail = _buat_app(tmp_path / "ganti-aksi.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client)
+            tanpa_draf = next(i for i in items if i.action != "draft_reply")
+            lain = [i for i in items if i.item_id != tanpa_draf.item_id]
+            ke_sampah, ke_label = lain[0], lain[1]
+
+            executed = client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [
+                        {
+                            "item_id": tanpa_draf.item_id,
+                            "decision": "approve",
+                            "action": "draft_reply",
+                            "also_archive": True,
+                            "edited_draft_body": "Baik, saya hadir.",
+                        },
+                        {
+                            "item_id": ke_sampah.item_id,
+                            "decision": "approve",
+                            "action": "trash",
+                            "confirmed_trash": True,
+                        },
+                        {
+                            "item_id": ke_label.item_id,
+                            "decision": "approve",
+                            "action": "label_only",
+                        },
+                    ],
+                },
+                headers=_headers(),
+            )
+            assert executed.status_code == 202
+            done = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        gmail = klien_gmail[-1]
+        hasil = {r["item_id"]: r for r in done["report"]["results"]}
+        assert {r["status"] for r in hasil.values()} == {"ok"}
+        # Draf tulisan pengguna dibuat, lalu thread diarsipkan.
+        assert [d["body"] for d in gmail.drafts] == ["Baik, saya hadir."]
+        assert gmail.drafts[0]["thread_id"] == tanpa_draf.thread_id
+        assert hasil[tanpa_draf.item_id]["applied"]["archived"] is True
+        # Sampah boleh untuk email non-Spam asal dikonfirmasi.
+        assert "TRASH" in gmail._threads[ke_sampah.thread_id].labels
+        # Label saja: tidak diarsipkan, tidak ada draf lain.
+        assert hasil[ke_label.item_id]["applied"]["archived"] is False
+        assert "INBOX" in gmail._threads[ke_label.thread_id].labels
+    finally:
+        registry.close()
+
+
+def test_aksi_sampah_pengganti_tanpa_konfirmasi_dilewati(tmp_path):
+    app, registry, klien_gmail = _buat_app(tmp_path / "sampah-tanpa.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client, 1)
+            client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [
+                        {"item_id": items[0].item_id, "decision": "approve", "action": "trash"}
+                    ],
+                },
+                headers=_headers(),
+            )
+            done = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        assert done["report"]["results"][0]["status"] == "skipped"
+        assert "TRASH" not in klien_gmail[-1]._threads[items[0].thread_id].labels
+    finally:
+        registry.close()
+
+
+@pytest.mark.parametrize(
+    "keputusan",
+    [
+        # Draf baru tanpa isi.
+        {"decision": "approve", "action": "draft_reply"},
+        {"decision": "approve", "action": "draft_reply", "edited_draft_body": "   "},
+        # also_archive hanya untuk draf.
+        {"decision": "approve", "action": "archive", "also_archive": True},
+        # Penolakan tidak membawa aksi.
+        {"decision": "reject", "action": "archive"},
+        # Isi draf untuk aksi bukan draf.
+        {"decision": "approve", "action": "label_only", "edited_draft_body": "x"},
+        # Aksi di luar enum.
+        {"decision": "approve", "action": "send"},
+    ],
+)
+def test_aksi_pengganti_tidak_valid_ditolak(tmp_path, keputusan):
+    app, registry, _ = _buat_app(tmp_path / "ganti-salah.sqlite")
+    try:
+        with TestClient(app) as client:
+            batch_id, items = _mulai_dan_ambil_plan(client)
+            target = next(i for i in items if i.action != "draft_reply")
+            response = client.post(
+                f"/v1/batches/{batch_id}/execute",
+                json={
+                    "plan_version": 1,
+                    "decisions": [{"item_id": target.item_id, **keputusan}],
+                },
+                headers=_headers(),
+            )
+            status = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        assert response.status_code == 422
+        assert status["status"] == "awaiting_review"
+    finally:
+        registry.close()
+
+
+class _LLMCadangan(DatasetLLM):
+    @property
+    def used_models(self):
+        return [{"provider": "ollama", "model": "model-lokal", "fallback": True}]
+
+
+def test_progress_melaporkan_langkah_tanpa_isi_email(tmp_path):
+    app, registry, _ = _buat_app(tmp_path / "progress.sqlite")
+    try:
+        with TestClient(app) as client:
+            started = client.post(
+                "/v1/batches", json={"filters": {"max_results": 3}}, headers=_headers()
+            )
+            batch_id = started.json()["batch_id"]
+            payload = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        progress = payload["progress"]
+        steps = {s["step"]: s for s in progress["steps"]}
+        assert [s["step"] for s in progress["steps"]][:2] == ["scan", "classify"]
+        assert progress["steps"][-1]["step"] == "plan"
+        assert (steps["scan"]["done"], steps["scan"]["total"]) == (3, 3)
+        assert (steps["classify"]["done"], steps["classify"]["total"]) == (3, 3)
+        assert all(set(s) == {"step", "done", "total", "at"} for s in progress["steps"])
+        assert progress["fallback"] is None
+        # Tidak ada ID thread, subjek, atau isi email di status kegiatan.
+        teks = json.dumps(progress)
+        for item in payload["plan"]["items"]:
+            assert item["thread_id"] not in teks
+            assert item["thread"]["subject"] not in teks
+    finally:
+        registry.close()
+
+
+def test_progress_mencatat_peralihan_ke_model_cadangan(tmp_path):
+    app, registry, _ = _buat_app(
+        tmp_path / "progress-cadangan.sqlite",
+        llm_factory=lambda: _LLMCadangan(str(DATASET)),
+    )
+    try:
+        with TestClient(app) as client:
+            started = client.post(
+                "/v1/batches", json={"filters": {"max_results": 1}}, headers=_headers()
+            )
+            payload = client.get(
+                f"/v1/batches/{started.json()['batch_id']}", headers=_headers()
+            ).json()
+
+        assert payload["progress"]["fallback"]["provider"] == "ollama"
     finally:
         registry.close()

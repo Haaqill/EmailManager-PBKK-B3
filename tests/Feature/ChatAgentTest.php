@@ -79,6 +79,25 @@ class ChatAgentTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_status_kegiatan_menyebut_provider_dan_peralihan_ke_cadangan(): void
+    {
+        Http::fake([
+            self::SENOPATI => Http::response([], 503),
+            self::OLLAMA => Http::response($this->sse(['Halo.'], 'qwen3:4b')),
+        ]);
+        $dicoba = [];
+
+        app(LlmClient::class)->stream(
+            [['role' => 'user', 'content' => 'Halo']],
+            [],
+            function (string $provider, int $index) use (&$dicoba): void {
+                $dicoba[] = [$provider, $index];
+            },
+        );
+
+        $this->assertSame([['senopati', 0], ['ollama', 1]], $dicoba);
+    }
+
     public function test_membuka_halaman_tidak_membuat_sesi(): void
     {
         $this->actingAs(User::factory()->create());

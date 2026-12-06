@@ -42,15 +42,7 @@
     @if ($polling)
         {{-- Berjalan / mengeksekusi --}}
         <section class="rounded-lg border border-slate-200 bg-white p-4 sm:p-6">
-            <p class="text-sm text-slate-600">
-                @if ($operation === 'cancel')
-                    Menunggu pembatalan batch…
-                @elseif ($status === BatchStatus::Executing || $operation === 'execute')
-                    Menjalankan aksi yang Anda setujui…
-                @else
-                    Agen sedang memproses email. Halaman ini diperbarui otomatis.
-                @endif
-            </p>
+            @include('batch.partials.activity')
             @if ($status !== BatchStatus::Executing && $operation === null && ! $batch->isReconciling())
                 <button type="button" wire:click="cancel" wire:confirm="Batalkan batch ini?" wire:loading.attr="disabled"
                         class="mt-4 min-h-10 rounded-md bg-white px-4 text-sm font-medium text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 disabled:opacity-50 {{ $focus }}">

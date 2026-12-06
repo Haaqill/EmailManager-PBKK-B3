@@ -127,6 +127,13 @@ contoh lengkap ada di `tests/Fixtures/agent/`.
   `ollama`, `campus` (satu endpoint tanpa `LLM_PROVIDERS`), atau `mock`; `fallback` true bila
   model itu dipakai karena provider sebelumnya tidak tersedia. Dikirim selama batch masih ada di
   memori agen; Laravel menyimpan nilai terakhir. Tidak memuat alamat atau kunci.
+- `progress` opsional: status kegiatan agen untuk UI, dikirim selama batch ada di memori agen.
+  Bentuknya `{"steps": [{"step", "done", "total", "at"}], "fallback": {"provider", "at"} | null}`.
+  `step` salah satu `scan`, `classify`, `draft`, `plan`, `execute`; `done`/`total` hitungan
+  "x dari N"; `at` waktu ISO-8601 langkah itu dimulai. Satu entri per langkah, diperbarui di
+  tempat. `fallback` terisi sekali saat model cadangan pertama kali dipakai. Tidak memuat ID
+  thread, subjek, atau isi email. Laravel menyimpan nilai terakhir di `batches.progress` dan
+  mengabaikan entri yang tidak dikenal.
 - `expired` hanya dipakai Laravel. Payload agen dengan status itu ditolak.
 - Nilai enum yang tidak valid membuat `InvalidAgentPayload` dilempar, dan tidak ada baris yang
   tersimpan.
@@ -314,3 +321,4 @@ Belum diambil:
 | 6 Des 2026 | Bagian 6b dan 6f: `POST /v1/auth/logout` (Putuskan Gmail) dan `login_hint` opsional pada `POST /v1/auth/login`. |
 | 6 Des 2026 | Bagian 5: field opsional `report.results[].failures` (alasan gagal per langkah, enum). |
 | 6 Des 2026 | Bagian 6g: aksi pengganti per item (`action`, `also_archive`), draf tulisan pengguna, dan Sampah untuk email non-Spam dengan konfirmasi. |
+| 6 Des 2026 | Bagian 5: field opsional `progress` (status kegiatan agen per langkah dan peralihan ke model cadangan). |

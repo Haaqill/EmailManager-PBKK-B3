@@ -2,6 +2,7 @@
 
 namespace App\Services\Llm;
 
+use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Response;
@@ -96,11 +97,14 @@ class LlmClient
      *
      * @param  list<array{role: string, content: string}>  $messages
      * @param  list<array<string, mixed>>  $tools  definisi tool format OpenAI; kosong = tanpa tool
+     * @param  (Closure(string, int): void)|null  $onProvider  dipanggil sebelum mencoba tiap provider
+     *                                                       (nama, urutan mulai 0), untuk status di UI
      */
-    public function stream(array $messages, array $tools = []): LlmStream
+    public function stream(array $messages, array $tools = [], ?Closure $onProvider = null): LlmStream
     {
         $this->extendTimeLimit();
-        foreach ($this->providers() as $provider) {
+        foreach (array_values($this->providers()) as $index => $provider) {
+            $onProvider?->__invoke($provider, $index);
             $started = hrtime(true);
             $response = $this->send($provider, $messages, stream: true, tools: $tools);
             if ($response === null) {

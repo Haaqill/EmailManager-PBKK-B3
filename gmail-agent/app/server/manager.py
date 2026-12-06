@@ -1,6 +1,7 @@
 """Koordinasi batch, runtime graph, dan pekerjaan latar belakang."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import logging
 import threading
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -95,6 +96,10 @@ class _BatchRuntime:
     thread_to_item: dict[str, str] = field(default_factory=dict)
     plan_by_item: dict[str, InboxPlanItem] = field(default_factory=dict)
     models: list[dict[str, Any]] = field(default_factory=list)
+    # Status kegiatan untuk UI (kontrak bagian 5, field progress): nama langkah, hitungan,
+    # dan waktu saja.
+    progress: list[dict[str, Any]] = field(default_factory=list)
+    fallback: dict[str, str] | None = None
 
 
 class BatchManager:
@@ -176,10 +181,16 @@ class BatchManager:
         plan = None
         report = None
         models: list[dict[str, Any]] = []
+        progress: dict[str, Any] | None = None
         with self._lock:
             runtime = self._runtimes.get(batch_id)
             if runtime is not None:
                 models = list(runtime.models)
+                if runtime.progress:
+                    progress = {
+                        "steps": [dict(step) for step in runtime.progress],
+                        "fallback": dict(runtime.fallback) if runtime.fallback else None,
+                    }
             if status == "awaiting_review" and runtime is not None:
                 if runtime.plan_snapshot is not None:
                     plan = runtime.plan_snapshot.model_dump(mode="json")
@@ -198,7 +209,28 @@ class BatchManager:
         }
         if models:
             payload["models"] = models
+        if progress is not None:
+            payload["progress"] = progress
         return payload
+
+    def _record_progress(
+        self, runtime: _BatchRuntime, llm: Any, step: str, done: int, total: int
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            last = runtime.progress[-1] if runtime.progress else None
+            if last is not None and last["step"] == step:
+                last["done"], last["total"] = done, total
+            else:
+                runtime.progress.append(
+                    {"step": step, "done": done, "total": total, "at": now}
+                )
+            # Peralihan ke model cadangan dicatat sekali, saat pertama terlihat.
+            if runtime.fallback is None:
+                for model in getattr(llm, "used_models", []):
+                    if model.get("fallback"):
+                        runtime.fallback = {"provider": model["provider"], "at": now}
+                        break
 
     def execute(
         self, batch_id: str, user_id: str, request: ExecuteBatchRequest
@@ -338,11 +370,15 @@ class BatchManager:
                     result.get("failures", []),
                 )
 
+            def on_progress(step: str, done: int, total: int) -> None:
+                self._record_progress(runtime, llm, step, done, total)
+
             graph = InboxGraph(
                 llm,
                 gmail_client,
                 on_stage=on_stage,
                 on_item_result=on_item_result,
+                on_progress=on_progress,
             )
             runtime.graph = graph
             plan = graph.start(batch_id, max_results)

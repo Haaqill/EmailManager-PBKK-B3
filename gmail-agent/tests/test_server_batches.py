@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from concurrent.futures import Executor, Future
 from pathlib import Path
@@ -1041,5 +1042,57 @@ def test_aksi_pengganti_tidak_valid_ditolak(tmp_path, keputusan):
 
         assert response.status_code == 422
         assert status["status"] == "awaiting_review"
+    finally:
+        registry.close()
+
+
+class _LLMCadangan(DatasetLLM):
+    @property
+    def used_models(self):
+        return [{"provider": "ollama", "model": "model-lokal", "fallback": True}]
+
+
+def test_progress_melaporkan_langkah_tanpa_isi_email(tmp_path):
+    app, registry, _ = _buat_app(tmp_path / "progress.sqlite")
+    try:
+        with TestClient(app) as client:
+            started = client.post(
+                "/v1/batches", json={"filters": {"max_results": 3}}, headers=_headers()
+            )
+            batch_id = started.json()["batch_id"]
+            payload = client.get(f"/v1/batches/{batch_id}", headers=_headers()).json()
+
+        progress = payload["progress"]
+        steps = {s["step"]: s for s in progress["steps"]}
+        assert [s["step"] for s in progress["steps"]][:2] == ["scan", "classify"]
+        assert progress["steps"][-1]["step"] == "plan"
+        assert (steps["scan"]["done"], steps["scan"]["total"]) == (3, 3)
+        assert (steps["classify"]["done"], steps["classify"]["total"]) == (3, 3)
+        assert all(set(s) == {"step", "done", "total", "at"} for s in progress["steps"])
+        assert progress["fallback"] is None
+        # Tidak ada ID thread, subjek, atau isi email di status kegiatan.
+        teks = json.dumps(progress)
+        for item in payload["plan"]["items"]:
+            assert item["thread_id"] not in teks
+            assert item["thread"]["subject"] not in teks
+    finally:
+        registry.close()
+
+
+def test_progress_mencatat_peralihan_ke_model_cadangan(tmp_path):
+    app, registry, _ = _buat_app(
+        tmp_path / "progress-cadangan.sqlite",
+        llm_factory=lambda: _LLMCadangan(str(DATASET)),
+    )
+    try:
+        with TestClient(app) as client:
+            started = client.post(
+                "/v1/batches", json={"filters": {"max_results": 1}}, headers=_headers()
+            )
+            payload = client.get(
+                f"/v1/batches/{started.json()['batch_id']}", headers=_headers()
+            ).json()
+
+        assert payload["progress"]["fallback"]["provider"] == "ollama"
     finally:
         registry.close()

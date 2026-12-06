@@ -72,11 +72,15 @@ class InboxGraph:
         checkpointer: Any = None,
         on_stage: Callable[[str], None] | None = None,
         on_item_result: Callable[[str, dict[str, Any]], None] | None = None,
+        on_progress: Callable[[str, int, int], None] | None = None,
     ) -> None:
         self.llm = llm
         self.gmail_client = gmail_client
         self.on_stage = on_stage
         self.on_item_result = on_item_result
+        # Kemajuan per langkah untuk UI: hanya nama langkah dan hitungan x dari N,
+        # tanpa thread_id, subjek, atau isi email.
+        self.on_progress = on_progress
         register_all_tools()
 
         g = StateGraph(InboxState)
@@ -134,6 +138,10 @@ class InboxGraph:
             gmail_client=self.gmail_client,
         )
 
+    def _progress(self, step: str, done: int, total: int) -> None:
+        if self.on_progress:
+            self.on_progress(step, done, total)
+
     # ------------------------------------------------------------ node
     def _fetch(self, state: InboxState) -> dict:
         if self.on_stage:
@@ -146,8 +154,11 @@ class InboxGraph:
             return {"threads": [], "errors": errors}
 
         threads = []
-        for summary in scan.data.threads:
+        total = len(scan.data.threads)
+        self._progress("scan", 0, total)
+        for index, summary in enumerate(scan.data.threads, start=1):
             res = dispatch("fetch_thread", {"thread_id": summary.thread_id}, ctx)
+            self._progress("scan", index, total)
             if res.ok:
                 threads.append(res.data.thread.model_dump(by_alias=True))
             else:
@@ -160,7 +171,9 @@ class InboxGraph:
         errors = list(state.get("errors", []))
         results = []
         confidence_missing = 0   # hanya jumlah; isi email tidak dicatat
-        for thread in state.get("threads", []):
+        threads = state.get("threads", [])
+        for index, thread in enumerate(threads, start=1):
+            self._progress("classify", index, len(threads))
             out = self._ask(SYSTEM_CLASSIFY, thread, SUBMIT_CLASSIFICATION_TOOL,
                             ClassificationOutput, "classify", errors)
             if out is not None:
@@ -175,9 +188,9 @@ class InboxGraph:
         errors = list(state.get("errors", []))
         by_id = {t["thread_id"]: t for t in state.get("threads", [])}
         drafts = {}
-        for c in state.get("classifications", []):
-            if not c["needs_reply"]:
-                continue
+        perlu = [c for c in state.get("classifications", []) if c["needs_reply"]]
+        for index, c in enumerate(perlu, start=1):
+            self._progress("draft", index, len(perlu))
             out = self._ask(SYSTEM_DRAFT, by_id[c["thread_id"]], SUBMIT_DRAFT_TOOL,
                             DraftOutput, "draft", errors)
             if out is not None:
@@ -185,6 +198,7 @@ class InboxGraph:
         return {"drafts": drafts, "errors": errors}
 
     def _plan(self, state: InboxState) -> dict:
+        self._progress("plan", 0, 0)
         errors = list(state.get("errors", []))
         drafts = state.get("drafts", {})
         plan = []
@@ -229,9 +243,9 @@ class InboxGraph:
                                         error_code=res.error_code).model_dump())
             return res
 
-        for d in state.get("decisions", []):
-            if d["status"] == "rejected":
-                continue
+        dijalankan = [d for d in state.get("decisions", []) if d["status"] != "rejected"]
+        for index, d in enumerate(dijalankan, start=1):
+            self._progress("execute", index, len(dijalankan))
             item = d["edited"] if d["status"] == "edited" else plan[d["thread_id"]]
             tid = d["thread_id"]
             hasil = {

@@ -7,7 +7,9 @@ use App\Enums\PlanDecision;
 use App\Models\Batch;
 use App\Models\BatchPlanItem;
 use Closure;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Menyalin status batch dari agen (JSON GET /v1/batches/{id} yang sudah di-decode)
@@ -24,6 +26,11 @@ class BatchSyncService
     public const FAILURE_STEPS = ['label', 'archive', 'draft', 'trash'];
 
     public const FAILURE_CODES = ['validation', 'not_found', 'not_allowed', 'internal'];
+
+    /** Langkah status kegiatan agen (kontrak bagian 5, field progress). */
+    public const PROGRESS_STEPS = ['scan', 'classify', 'draft', 'plan', 'execute'];
+
+    public const FALLBACK_PROVIDERS = ['senopati', 'ollama', 'campus', 'mock'];
 
     public function pull(AgentClient $agent, Batch $batch, ?Closure $canWrite = null): ?Batch
     {
@@ -116,6 +123,11 @@ class BatchSyncService
             $models = $this->llmModels($payload['models'] ?? null);
             if ($models !== []) {
                 $batch->llm_models = $models;
+            }
+            // Sama seperti models: hanya ada selama batch di memori agen.
+            $progress = $this->progress($payload['progress'] ?? null);
+            if ($progress !== null) {
+                $batch->progress = $progress;
             }
             if ($status->isFinished()) {
                 $batch->summary = $this->numericSummary($payload['report']['summary'] ?? null);
@@ -325,6 +337,54 @@ class BatchSyncService
         }
 
         return array_slice($out, 0, 5);
+    }
+
+    /**
+     * Status kegiatan agen: hanya nama langkah (enum), hitungan, waktu, dan provider cadangan.
+     * Bentuk yang tidak dikenal diabaikan, tidak menggagalkan sinkronisasi.
+     *
+     * @return array{steps: list<array{step: string, done: int, total: int, at: string}>, fallback: array{provider: string, at: string}|null}|null
+     */
+    private function progress(mixed $progress): ?array
+    {
+        if (! is_array($progress) || ! is_array($progress['steps'] ?? null)) {
+            return null;
+        }
+
+        $steps = [];
+        foreach (array_slice($progress['steps'], 0, 10) as $step) {
+            $name = is_array($step) ? ($step['step'] ?? null) : null;
+            $at = $this->isoTime($step['at'] ?? null);
+            if (! in_array($name, self::PROGRESS_STEPS, true) || $at === null) {
+                continue;
+            }
+            $steps[] = [
+                'step' => $name,
+                'done' => max(0, min(100, (int) ($step['done'] ?? 0))),
+                'total' => max(0, min(100, (int) ($step['total'] ?? 0))),
+                'at' => $at,
+            ];
+        }
+
+        $fallback = $progress['fallback'] ?? null;
+        $fallbackAt = is_array($fallback) ? $this->isoTime($fallback['at'] ?? null) : null;
+        $fallback = $fallbackAt !== null && in_array($fallback['provider'] ?? null, self::FALLBACK_PROVIDERS, true)
+            ? ['provider' => $fallback['provider'], 'at' => $fallbackAt]
+            : null;
+
+        return $steps === [] ? null : ['steps' => $steps, 'fallback' => $fallback];
+    }
+
+    private function isoTime(mixed $value): ?string
+    {
+        if (! is_string($value) || strlen($value) > 40) {
+            return null;
+        }
+        try {
+            return Carbon::parse($value)->utc()->toIso8601String();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

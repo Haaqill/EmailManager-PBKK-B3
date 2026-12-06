@@ -96,6 +96,35 @@ class HttpAgentClientTest extends TestCase
             && ($body === null ? $request->body() === '' : $request->data() === $body);
     }
 
+    public function test_login_hint_dan_putuskan_gmail(): void
+    {
+        $loginUrl = 'https://accounts.google.com/o/oauth2/v2/auth?state=s';
+        Http::fake([
+            self::URL . '/v1/auth/login' => Http::response(['auth_url' => $loginUrl]),
+            self::URL . '/v1/auth/logout' => Http::response(['status' => 'not_connected']),
+        ]);
+        $agent = app(AgentClient::class);
+
+        $agent->startGmailLogin(34, 'andi@example.test');
+        $agent->startGmailLogin(34, 'bukan email');
+        $this->assertSame(['status' => 'not_connected'], $agent->disconnectGmail(34));
+
+        Http::assertSentInOrder([
+            $this->requestIs('POST', '/v1/auth/login', 34, ['login_hint' => 'andi@example.test']),
+            // Petunjuk yang bukan email tidak dikirim.
+            $this->requestIs('POST', '/v1/auth/login', 34),
+            $this->requestIs('POST', '/v1/auth/logout', 34),
+        ]);
+    }
+
+    public function test_putuskan_gmail_menolak_status_selain_not_connected(): void
+    {
+        Http::fake([self::URL . '/v1/auth/logout' => Http::response(['status' => 'connected'])]);
+
+        $this->expectException(InvalidAgentPayload::class);
+        app(AgentClient::class)->disconnectGmail(34);
+    }
+
     public function test_status_gmail_menangani_akun_belum_terhubung_dan_kedaluwarsa(): void
     {
         config(['agent.timeout' => 7]);

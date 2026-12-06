@@ -65,9 +65,13 @@ final class HttpAgentClient implements AgentClient
         return ['status' => $status];
     }
 
-    public function startGmailLogin(int $userId): array
+    public function startGmailLogin(int $userId, ?string $loginHint = null): array
     {
-        $payload = $this->object($this->request($userId, 'POST', '/v1/auth/login', 200));
+        // Petunjuk akun hanya dikirim bila berbentuk email; tanpa itu body tetap kosong.
+        $hint = is_string($loginHint) && strlen($loginHint) <= 254
+            && filter_var($loginHint, FILTER_VALIDATE_EMAIL) !== false ? $loginHint : null;
+        $body = $hint === null ? null : ['login_hint' => $hint];
+        $payload = $this->object($this->request($userId, 'POST', '/v1/auth/login', 200, $body));
         $url = $payload->auth_url ?? null;
         $parts = is_string($url) && filter_var($url, FILTER_VALIDATE_URL) !== false ? parse_url($url) : false;
         if ($parts === false || strtolower($parts['scheme'] ?? '') !== 'https'
@@ -77,6 +81,16 @@ final class HttpAgentClient implements AgentClient
         }
 
         return ['auth_url' => $url];
+    }
+
+    public function disconnectGmail(int $userId): array
+    {
+        $payload = $this->object($this->request($userId, 'POST', '/v1/auth/logout', 200));
+        if (($payload->status ?? null) !== 'not_connected') {
+            throw InvalidAgentPayload::field('status');
+        }
+
+        return ['status' => 'not_connected'];
     }
 
     private function batchPath(string $id): string

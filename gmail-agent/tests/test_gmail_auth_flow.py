@@ -44,7 +44,9 @@ class _Flow:
         self.fetch_calls = []
 
     def authorization_url(self, **kwargs):
-        assert kwargs == {"prompt": "consent"}
+        assert kwargs.get("prompt") == "consent"
+        assert set(kwargs) <= {"prompt", "login_hint"}
+        self.auth_kwargs = kwargs
         return f"https://accounts.example.test/auth?state={self.state}", self.state
 
     def fetch_token(self, **kwargs):
@@ -325,3 +327,41 @@ def test_status_tanpa_keyring_melempar_reauth_required(monkeypatch):
 
     with pytest.raises(auth.ReauthRequired):
         auth.auth_status("alice")
+
+
+def test_login_hint_diteruskan_ke_google_hanya_bila_ada(oauth_setup):
+    _, flows = oauth_setup
+
+    auth.begin_login("alice")
+    auth.begin_login("bob", login_hint="bob@example.test")
+
+    assert flows[0].auth_kwargs == {"prompt": "consent"}
+    assert flows[1].auth_kwargs == {
+        "prompt": "consent",
+        "login_hint": "bob@example.test",
+    }
+
+
+def test_putus_gmail_membatalkan_login_yang_menunggu_dan_menghapus_token(
+    oauth_setup, monkeypatch
+):
+    keyring, _ = oauth_setup
+    keyring["oauth-token:alice"] = "token-lama"
+    deleted = []
+    monkeypatch.setattr(
+        auth.keyring,
+        "delete_password",
+        lambda service, username: deleted.append(username)
+        or keyring.pop(username, None),
+    )
+    monkeypatch.setattr(auth, "_load", lambda user_id: None)
+
+    auth.begin_login("alice")
+    pending = auth._pending_logins["alice"]
+    auth.revoke_and_logout("alice")
+
+    assert "alice" not in auth._pending_logins
+    assert pending.cancelled.is_set()
+    _wait_for_thread(pending.thread)
+    assert deleted == ["oauth-token:alice"]
+    assert keyring == {}

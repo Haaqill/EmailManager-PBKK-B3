@@ -841,3 +841,80 @@ def test_status_batch_menyertakan_model_yang_dipakai(tmp_path):
             ]
     finally:
         registry.close()
+
+
+def test_logout_mock_dan_gmail_mencabut_izin(tmp_path, monkeypatch):
+    app, registry, _ = _buat_app(tmp_path / "logout.sqlite")
+    dicabut = []
+    monkeypatch.setattr(routes_module, "revoke_and_logout", dicabut.append)
+    try:
+        with TestClient(app) as client:
+            mock = client.post("/v1/auth/logout", headers=_headers())
+            monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+            gmail = client.post("/v1/auth/logout", headers=_headers("7"))
+
+        assert mock.status_code == 200
+        assert mock.json() == {"status": "not_connected"}
+        assert gmail.status_code == 200
+        assert gmail.json() == {"status": "not_connected"}
+        # Mode mock tidak menyentuh keyring; mode gmail mencabut milik user itu saja.
+        assert dicabut == ["7"]
+    finally:
+        registry.close()
+
+
+def test_logout_ditolak_selama_batch_membaca_gmail(tmp_path, monkeypatch):
+    executor = QueuedExecutor()
+    app, registry, _ = _buat_app(tmp_path / "logout-aktif.sqlite", executor=executor)
+    dicabut = []
+    monkeypatch.setattr(routes_module, "revoke_and_logout", dicabut.append)
+    monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+    try:
+        with TestClient(app) as client:
+            client.post("/v1/batches", headers=_headers(), json={})
+            ditolak = client.post("/v1/auth/logout", headers=_headers())
+            user_lain = client.post("/v1/auth/logout", headers=_headers("99"))
+
+        assert ditolak.status_code == 409
+        assert ditolak.json()["error"]["code"] == "invalid_state"
+        assert user_lain.status_code == 200
+        assert dicabut == ["99"]
+    finally:
+        registry.close()
+
+
+def test_login_hint_diteruskan_dan_divalidasi(tmp_path, monkeypatch):
+    app, registry, _ = _buat_app(tmp_path / "login-hint.sqlite")
+    panggilan = []
+
+    def begin(user_id, **kwargs):
+        panggilan.append((user_id, kwargs))
+        return "https://accounts.google.com/o/oauth2/v2/auth?x=1"
+
+    monkeypatch.setattr(routes_module, "gmail_backend", lambda: "gmail")
+    monkeypatch.setattr(routes_module, "begin_login", begin)
+    try:
+        with TestClient(app) as client:
+            tanpa_body = client.post("/v1/auth/login", headers=_headers())
+            dengan_hint = client.post(
+                "/v1/auth/login",
+                headers=_headers(),
+                json={"login_hint": "andi@example.test"},
+            )
+            salah = client.post(
+                "/v1/auth/login", headers=_headers(), json={"login_hint": "bukan email"}
+            )
+            field_asing = client.post(
+                "/v1/auth/login", headers=_headers(), json={"lain": 1}
+            )
+
+        assert tanpa_body.status_code == 200
+        assert dengan_hint.status_code == 200
+        assert panggilan == [
+            ("42", {}),
+            ("42", {"login_hint": "andi@example.test"}),
+        ]
+        assert salah.status_code == 422
+        assert field_asing.status_code == 422
+    finally:
+        registry.close()

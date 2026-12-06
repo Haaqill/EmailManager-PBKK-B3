@@ -166,15 +166,16 @@ menunggu hasil percobaan `native:build` (bagian 7).
 | `execute(userId, agentBatchId, planVersion, decisions)` | `POST /v1/batches/{id}/execute` | `{"plan_version": n, "decisions": [...]}` | 202 `{"status": "executing"}` |
 | `cancel(userId, agentBatchId)` | `POST /v1/batches/{id}/cancel` | — | 202 `{"status": "cancelled"}` |
 | *(baru)* status Gmail | `GET /v1/auth/status` | — | 200 `{"status": "connected\|not_connected\|expired"}` |
-| *(baru)* mulai login Gmail | `POST /v1/auth/login` | — | 200 `{"auth_url": "https://accounts.google.com/…"}` |
+| `startGmailLogin(userId, loginHint?)` | `POST /v1/auth/login` | opsional `{"login_hint": "email"}` | 200 `{"auth_url": "https://accounts.google.com/…"}` |
+| `disconnectGmail(userId)` | `POST /v1/auth/logout` | — | 200 `{"status": "not_connected"}` |
 
 - `startBatch` dan `execute` langsung kembali (202); pekerjaan berjalan di latar belakang agen.
   Tidak ada endpoint yang menunggu LLM atau Gmail.
 - `execute` pada batch `executing`/`done` mengembalikan 202 tanpa mengeksekusi ulang (idempoten).
 - `cancel` pada batch yang sudah `cancelled` mengembalikan 202. `cancel` pada batch `executing`,
   `done`, atau `failed` → 409 `invalid_state`.
-- Dua operasi auth ditambahkan ke `AgentClient` (nama metode ditentukan saat implementasi) dan
-  diimplementasikan juga oleh `FakeAgentClient`.
+- Operasi auth (`getGmailStatus`, `startGmailLogin`, `disconnectGmail`) juga diimplementasikan
+  oleh `FakeAgentClient`.
 
 ### c. Galat
 
@@ -231,6 +232,14 @@ isi email, alamat email, atau token.
   (`wire:poll`) sampai `connected`.
 - `expired`: refresh token dicabut atau kedaluwarsa; pengguna login ulang.
 - Token Gmail tidak pernah keluar dari agen. Respons status hanya berisi `status`.
+- `login_hint` (opsional, maks. 254 karakter, harus berbentuk email): Laravel mengirim email akun
+  AGIM agar Google langsung memilih akun itu. Hanya petunjuk; pengguna tetap bisa memilih akun
+  lain. POST tanpa body tetap diterima.
+- `POST /v1/auth/logout` (Putuskan Gmail): agen membatalkan login yang masih menunggu, mencabut
+  token di Google (`oauth2.googleapis.com/revoke`), lalu menghapus token dari keyring. Ditolak
+  409 `invalid_state` bila user itu punya batch yang sedang memakai Gmail (`queued` sampai
+  `drafting`, atau `executing`). Laravel memblokir lebih awal untuk semua batch aktif, termasuk
+  `awaiting_review`. Di mode mock tidak ada yang dihapus.
 
 ### g. Keputusan item (`execute`)
 
@@ -286,3 +295,4 @@ Belum diambil:
 | 23 Nov 2026 | Bagian 6 dikunci: autentikasi `AGENT_TOKEN` dan `X-User-Id`, endpoint batch dan auth, kode galat, timeout dan polling, perilaku saat agen restart (semua batch yang belum selesai menjadi `failed`, karena `pii_map` tidak disimpan), alur login Gmail. Cara menyalakan agen masih menunggu `native:build`. |
 | 28 Nov 2026 | Bagian 6g: agen mengusulkan `trash` hanya untuk Spam; trash berarti Sampah Gmail (bisa dipulihkan), bukan hapus permanen. Bentuk data tidak berubah. |
 | 29 Nov 2026 | Bagian 5: field opsional `models` pada status batch. Agen bisa memakai beberapa provider berurutan (`LLM_PROVIDERS`). |
+| 6 Des 2026 | Bagian 6b dan 6f: `POST /v1/auth/logout` (Putuskan Gmail) dan `login_hint` opsional pada `POST /v1/auth/login`. |

@@ -18,9 +18,15 @@
     </div>
 
     <p class="mt-2 text-sm text-slate-600">
-        Agen membaca email hanya saat Anda memulai batch, dan tidak pernah mengirim atau menghapus email.
+        Agen membaca email hanya saat Anda memulai proses email, dan tidak pernah mengirim atau menghapus email.
         Token Gmail disimpan oleh agen di komputer ini, tidak di aplikasi web.
     </p>
+    @if ($status !== 'connected' && ! $waiting)
+        <p class="mt-2 text-sm text-slate-600">
+            Halaman Google akan langsung memilih <span class="font-medium text-slate-800">{{ auth()->user()->email }}</span>
+            bila itu akun Google. Anda tetap bisa memilih akun lain.
+        </p>
+    @endif
 
     @if ($status === 'expired')
         <p class="mt-2 text-sm text-amber-900">Izin Gmail sudah kedaluwarsa atau dicabut. Hubungkan ulang untuk melanjutkan.</p>
@@ -44,6 +50,14 @@
         <button type="button" wire:click="connect" wire:loading.attr="disabled" wire:target="connect"
                 class="mt-4 min-h-10 rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 {{ $focus }}">
             {{ $status === 'expired' ? 'Hubungkan ulang Gmail' : 'Hubungkan Gmail' }}
+        </button>
+    @endif
+
+    @if ($status === 'connected' || $status === 'expired')
+        <button type="button" wire:click="disconnect" wire:loading.attr="disabled" wire:target="disconnect"
+                wire:confirm="Putuskan Gmail? Izin AGIM di akun Google Anda dicabut dan token dihapus dari komputer ini. Anda bisa menghubungkannya lagi kapan saja."
+                class="mt-4 min-h-10 rounded-md bg-white px-4 text-sm font-medium text-red-700 ring-1 ring-inset ring-red-200 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 {{ $focus }}">
+            Putuskan Gmail
         </button>
     @endif
 

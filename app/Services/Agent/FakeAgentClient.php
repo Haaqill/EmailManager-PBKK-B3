@@ -124,12 +124,19 @@ class FakeAgentClient implements AgentClient
         }];
     }
 
-    public function startGmailLogin(int $userId): array
+    public function startGmailLogin(int $userId, ?string $loginHint = null): array
     {
         // Simulasikan callback OAuth dan pertahankan status expired sampai login ulang.
         Cache::forever($this->gmailAuthKey($userId), now()->getTimestamp() + self::GMAIL_LOGIN_DELAY_SECONDS);
 
         return ['auth_url' => 'https://gmail-auth.invalid/authorize'];
+    }
+
+    public function disconnectGmail(int $userId): array
+    {
+        Cache::forget($this->gmailAuthKey($userId));
+
+        return ['status' => 'not_connected'];
     }
 
     /**

@@ -293,7 +293,12 @@ def _stop_pending_login(pending: _PendingLogin) -> None:
         pending.thread.join(timeout=LOGIN_POLL_INTERVAL_S * 5)
 
 
-def begin_login(user_id: str) -> str:
+def begin_login(user_id: str, login_hint: str | None = None) -> str:
+    """Mulai login OAuth di latar belakang dan kembalikan URL halaman Google.
+
+    login_hint (opsional) membuat Google langsung memilih akun itu; pengguna tetap
+    bisa memilih akun lain.
+    """
     logging.getLogger("google_auth_oauthlib.flow").setLevel(logging.WARNING)
     _validate_desktop_client_file()
     keyring_username(user_id)
@@ -314,7 +319,8 @@ def begin_login(user_id: str) -> str:
         flow.redirect_uri = (
             f"http://{OAUTH_REDIRECT_HOST}:{server.server_port}/"
         )
-        auth_url, state = flow.authorization_url(prompt="consent")
+        extra = {"login_hint": login_hint} if login_hint else {}
+        auth_url, state = flow.authorization_url(prompt="consent", **extra)
     except Exception:
         server.server_close()
         raise
@@ -405,6 +411,12 @@ def get_credentials(
 
 
 def revoke_and_logout(user_id: str = DEFAULT_USER_ID) -> None:
+    # Login yang masih menunggu callback dibatalkan agar tidak menyimpan token baru
+    # setelah pengguna memutus Gmail.
+    with _pending_logins_lock:
+        pending = _pending_logins.pop(user_id, None)
+    if pending is not None:
+        _stop_pending_login(pending)
     creds = _load(user_id)
     if creds:
         token = creds.refresh_token or creds.token

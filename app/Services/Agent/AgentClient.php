@@ -51,9 +51,20 @@ interface AgentClient
     public function getGmailStatus(int $userId): array;
 
     /**
+     * @param  string|null  $loginHint  email yang disarankan agar akun itu langsung terpilih
+     *                                  di halaman Google; pengguna tetap bisa memilih akun lain
      * @return array{auth_url: string}
      *
      * @throws AgentUnavailable
      */
-    public function startGmailLogin(int $userId): array;
+    public function startGmailLogin(int $userId, ?string $loginHint = null): array;
+
+    /**
+     * Putuskan Gmail: agen mencabut izin di Google dan menghapus token pengguna ini.
+     *
+     * @return array{status: 'not_connected'}
+     *
+     * @throws AgentUnavailable
+     */
+    public function disconnectGmail(int $userId): array;
 }

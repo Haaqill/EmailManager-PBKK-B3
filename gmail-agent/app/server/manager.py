@@ -30,6 +30,8 @@ _PRE_EXECUTION_STATES = (
     "drafting",
     "awaiting_review",
 )
+# Status yang sedang memakai token Gmail; memutus Gmail ditolak selama status ini.
+_GMAIL_BUSY_STATES = ("queued", "scanning", "classifying", "drafting", "executing")
 
 
 class BatchCancelled(Exception):
@@ -125,6 +127,21 @@ class BatchManager:
             self._discard(batch_id)
             raise
         return {"batch_id": batch_id, "status": "queued"}
+
+    def has_active_batch(self, user_id: str) -> bool:
+        """Apakah user punya batch yang sedang membaca atau mengubah Gmail.
+
+        Batch yang menunggu review tidak dihitung: belum ada akses Gmail yang berjalan,
+        dan eksekusi setelah izin dicabut gagal dengan jelas. Laravel memblokir lebih
+        ketat (semua batch aktif) dengan pesan untuk pengguna.
+        """
+        with self._lock:
+            batch_ids = list(self._runtimes)
+        for batch_id in batch_ids:
+            record = self.registry.get(batch_id, user_id)
+            if record is not None and record["status"] in _GMAIL_BUSY_STATES:
+                return True
+        return False
 
     def get_batch(self, batch_id: str, user_id: str) -> dict[str, Any]:
         record = self._require_owned(batch_id, user_id)

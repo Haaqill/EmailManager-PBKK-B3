@@ -30,6 +30,14 @@ class ExecuteBatchRequest(_RequestModel):
     decisions: list[ExecuteDecision]
 
 
+class BeginLoginRequest(_RequestModel):
+    # Alamat yang disarankan ke Google agar akun itu langsung terpilih. Hanya petunjuk:
+    # pengguna tetap bisa memilih akun lain di halaman Google.
+    login_hint: str | None = Field(
+        default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$"
+    )
+
+
 class AuthStatusResponse(BaseModel):
     status: Literal["connected", "not_connected", "expired"]
 

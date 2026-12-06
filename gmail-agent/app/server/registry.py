@@ -31,6 +31,9 @@ _IN_PROGRESS_STATUSES = (
 )
 _TERMINAL_STATUSES = {"done", "failed", "cancelled"}
 _RESULT_STATUSES = {"ok", "failed", "skipped"}
+# Alasan gagal per langkah: hanya nilai enum ini yang disimpan dan dikirim ke Laravel.
+_FAILURE_STEPS = {"label", "archive", "draft", "trash"}
+_FAILURE_CODES = {"validation", "not_found", "not_allowed", "internal"}
 
 
 def _now() -> str:
@@ -77,6 +80,7 @@ class BatchRegistry:
                     actions_ok INTEGER NOT NULL,
                     actions_failed INTEGER NOT NULL,
                     action TEXT NOT NULL DEFAULT '',
+                    failures TEXT NOT NULL DEFAULT '[]',
                     PRIMARY KEY (batch_id, item_id)
                 );
                 """
@@ -90,6 +94,10 @@ class BatchRegistry:
             if "action" not in item_columns:
                 self._connection.execute(
                     "ALTER TABLE batch_items ADD COLUMN action TEXT NOT NULL DEFAULT ''"
+                )
+            if "failures" not in item_columns:
+                self._connection.execute(
+                    "ALTER TABLE batch_items ADD COLUMN failures TEXT NOT NULL DEFAULT '[]'"
                 )
             batch_columns = {
                 row["name"]
@@ -260,6 +268,7 @@ class BatchRegistry:
         draft_id: str | None,
         actions_ok: int,
         actions_failed: int,
+        failures: Sequence[Mapping[str, str]] = (),
     ) -> None:
         if status not in _RESULT_STATUSES:
             raise ValueError("Status hasil tidak valid.")
@@ -278,6 +287,14 @@ class BatchRegistry:
             or actions_failed < 0
         ):
             raise ValueError("Jumlah aksi tidak valid.")
+        if not isinstance(failures, (list, tuple)) or any(
+            not isinstance(f, Mapping)
+            or set(f) != {"step", "code"}
+            or f["step"] not in _FAILURE_STEPS
+            or f["code"] not in _FAILURE_CODES
+            for f in failures
+        ):
+            raise ValueError("Alasan gagal tidak valid.")
 
         now = _now()
         with self._lock, self._connection:
@@ -285,7 +302,7 @@ class BatchRegistry:
                 """
                 UPDATE batch_items
                 SET status = ?, labels = ?, archived = ?, draft_id = ?,
-                    actions_ok = ?, actions_failed = ?
+                    actions_ok = ?, actions_failed = ?, failures = ?
                 WHERE batch_id = ? AND item_id = ?
                 """,
                 (
@@ -295,6 +312,9 @@ class BatchRegistry:
                     draft_id,
                     actions_ok,
                     actions_failed,
+                    json.dumps(
+                        [{"step": f["step"], "code": f["code"]} for f in failures]
+                    ),
                     batch_id,
                     item_id,
                 ),
@@ -311,7 +331,7 @@ class BatchRegistry:
             rows = self._connection.execute(
                 """
                 SELECT item_id, decision, status, labels, archived, draft_id,
-                       actions_ok, actions_failed
+                       actions_ok, actions_failed, failures
                 FROM batch_items
                 WHERE batch_id = ?
                 ORDER BY item_id
@@ -337,17 +357,19 @@ class BatchRegistry:
                 item_status = "rejected"
             else:
                 item_status = "skipped"
-            results.append(
-                {
-                    "item_id": row["item_id"],
-                    "status": item_status,
-                    "applied": {
-                        "labels": json.loads(row["labels"]),
-                        "archived": bool(row["archived"]),
-                        "draft_id": row["draft_id"],
-                    },
-                }
-            )
+            result = {
+                "item_id": row["item_id"],
+                "status": item_status,
+                "applied": {
+                    "labels": json.loads(row["labels"]),
+                    "archived": bool(row["archived"]),
+                    "draft_id": row["draft_id"],
+                },
+            }
+            failures = json.loads(row["failures"] or "[]")
+            if failures:
+                result["failures"] = failures
+            results.append(result)
         return {
             "summary": {
                 "approved": approved,

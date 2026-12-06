@@ -198,6 +198,7 @@ def test_skema_persistensi_hanya_memiliki_kolom_yang_diizinkan(tmp_path):
             "actions_ok",
             "actions_failed",
             "action",
+            "failures",
         ]
         assert connection.execute(
             "SELECT action FROM batch_items WHERE item_id = 'i_1'"
@@ -261,3 +262,34 @@ def test_report_menolak_batch_yang_tidak_dikenal(tmp_path):
         registry.build_report("b_unknown")
 
     registry.close()
+
+
+def test_alasan_gagal_tersimpan_dan_hanya_enum_yang_diterima(tmp_path):
+    database = tmp_path / "registry.sqlite"
+    registry = BatchRegistry(database)
+    batch_id = registry.create_batch("user-1", 2)
+    registry.set_plan(batch_id, ["i_1", "i_2"], 1)
+    registry.save_decisions(batch_id, {"i_1": "approve", "i_2": "approve"})
+    registry.record_item_result(
+        batch_id, "i_1", "failed", ["Kategori/Tugas"], False, None, 1, 1,
+        [{"step": "draft", "code": "not_found"}],
+    )
+    registry.record_item_result(
+        batch_id, "i_2", "ok", ["Kategori/Tugas"], False, None, 1, 0
+    )
+    for salah in (
+        [{"step": "draft", "code": "Thread rahasia tidak ditemukan"}],
+        [{"step": "kirim", "code": "internal"}],
+        [{"step": "draft", "code": "internal", "message": "detail"}],
+    ):
+        with pytest.raises(ValueError):
+            registry.record_item_result(
+                batch_id, "i_2", "failed", [], False, None, 0, 1, salah
+            )
+    registry.close()
+
+    report = BatchRegistry(database).build_report(batch_id)
+
+    assert report["results"][0]["failures"] == [{"step": "draft", "code": "not_found"}]
+    # Item tanpa kegagalan tidak membawa field failures (kontrak: opsional).
+    assert "failures" not in report["results"][1]

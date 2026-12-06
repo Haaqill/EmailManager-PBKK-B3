@@ -252,6 +252,7 @@ def test_callback_hasil_item_untuk_approve_dan_edit(gmail):
         "trashed": False,
         "actions_ok": 2,
         "actions_failed": 0,
+        "failures": [],
     }
     assert item_results[1][1] == {
         "status": "ok",
@@ -261,6 +262,7 @@ def test_callback_hasil_item_untuk_approve_dan_edit(gmail):
         "trashed": False,
         "actions_ok": 3,
         "actions_failed": 0,
+        "failures": [],
     }
 
 
@@ -298,6 +300,7 @@ def test_callback_hasil_gagal_draft_tetap_menyimpan_label(gmail, monkeypatch):
                 "trashed": False,
                 "actions_ok": 1,
                 "actions_failed": 1,
+                "failures": [{"step": "draft", "code": "internal"}],
             },
         )
     ]
@@ -336,6 +339,7 @@ def test_sampah_dilewati_tanpa_menjalankan_aksi(gmail):
                 "trashed": False,
                 "actions_ok": 0,
                 "actions_failed": 0,
+                "failures": [],
             },
         )
     ]

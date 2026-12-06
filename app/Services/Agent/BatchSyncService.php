@@ -20,6 +20,11 @@ use Illuminate\Support\Facades\DB;
  */
 class BatchSyncService
 {
+    /** Langkah dan kode alasan gagal per item (kontrak bagian 5). */
+    public const FAILURE_STEPS = ['label', 'archive', 'draft', 'trash'];
+
+    public const FAILURE_CODES = ['validation', 'not_found', 'not_allowed', 'internal'];
+
     public function pull(AgentClient $agent, Batch $batch, ?Closure $canWrite = null): ?Batch
     {
         $payload = $agent->getBatch($batch->user_id, $batch->agent_batch_id);
@@ -256,28 +261,46 @@ class BatchSyncService
             if (! is_string($itemId) || $itemId === '' || ! is_string($status) || strlen($status) > 32) {
                 throw InvalidAgentPayload::field("report.results[{$index}]");
             }
-            $out[$itemId] = ['status' => $status, 'applied' => $this->applied($result['applied'] ?? null)];
+            $out[$itemId] = [
+                'status' => $status,
+                'applied' => $this->applied($result['applied'] ?? null, $result['failures'] ?? null),
+            ];
         }
 
         return $out;
     }
 
     /**
-     * Hanya nama label, flag arsip, dan draft_id yang disimpan.
+     * Hanya nama label, flag arsip, draft_id, dan alasan gagal (enum langkah + kode) yang
+     * disimpan. Entri alasan yang tidak dikenal diabaikan; tidak ada teks bebas dari agen.
      *
-     * @return array{labels: list<string>, archived: bool, draft_id: string|null}|null
+     * @return array{labels: list<string>, archived: bool, draft_id: string|null, failures?: list<array{step: string, code: string}>}|null
      */
-    private function applied(mixed $applied): ?array
+    private function applied(mixed $applied, mixed $failures = null): ?array
     {
         if (! is_array($applied)) {
             return null;
         }
 
-        return [
+        $out = [
             'labels' => array_values(array_filter((array) ($applied['labels'] ?? []), 'is_string')),
             'archived' => (bool) ($applied['archived'] ?? false),
             'draft_id' => is_string($applied['draft_id'] ?? null) ? $applied['draft_id'] : null,
         ];
+
+        $clean = [];
+        foreach (is_array($failures) ? array_slice($failures, 0, 4) : [] as $failure) {
+            $step = is_array($failure) ? ($failure['step'] ?? null) : null;
+            $code = is_array($failure) ? ($failure['code'] ?? null) : null;
+            if (in_array($step, self::FAILURE_STEPS, true) && in_array($code, self::FAILURE_CODES, true)) {
+                $clean[] = ['step' => $step, 'code' => $code];
+            }
+        }
+        if ($clean !== []) {
+            $out['failures'] = $clean;
+        }
+
+        return $out;
     }
 
     /**

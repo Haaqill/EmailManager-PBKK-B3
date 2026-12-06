@@ -311,6 +311,7 @@ class BatchManager:
                     result["draft_id"],
                     result["actions_ok"],
                     result["actions_failed"],
+                    result.get("failures", []),
                 )
 
             graph = InboxGraph(

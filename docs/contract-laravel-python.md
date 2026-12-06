@@ -67,7 +67,7 @@ Catatan pemetaan nama dan nilai:
 
 | Kelompok | Isi | Umur |
 |---|---|---|
-| **Kekal** | `batches` (`agent_batch_id`, `status`, `plan_version`, `filters`, `summary` berisi angka saja, `finished_at`) dan kolom `batch_plan_items` selain dua kolom sementara: `item_id`, `thread_id`, `subject` (maks. 255 karakter), `from_name`, `category`, `priority`, `action`, `decision`, `result_status`, `applied` (hanya nama label, flag arsip, `draft_id`) | selama riwayat disimpan |
+| **Kekal** | `batches` (`agent_batch_id`, `status`, `plan_version`, `filters`, `summary` berisi angka saja, `finished_at`) dan kolom `batch_plan_items` selain dua kolom sementara: `item_id`, `thread_id`, `subject` (maks. 255 karakter), `from_name`, `category`, `priority`, `action`, `decision`, `result_status`, `applied` (hanya nama label, flag arsip, `draft_id`, dan alasan gagal berupa enum) | selama riwayat disimpan |
 | **Sementara** | `review_data` (`also_archive`, `reason`, `confidence`, `draft{to,subject,body}`, `warnings[]`, `requires_confirmation`, `attachments`) dan `edited_draft_body` | dikosongkan saat batch `done`/`failed`/`cancelled`/`expired` |
 | **Tidak disimpan** | isi email, snippet | — |
 
@@ -132,6 +132,10 @@ contoh lengkap ada di `tests/Fixtures/agent/`.
   tersimpan.
 - Dari `report.summary` hanya nilai angka yang disimpan. Dari `applied` hanya `labels`,
   `archived`, dan `draft_id`.
+- `report.results[].failures` opsional, hanya ada bila ada aksi yang gagal:
+  `[{"step": "label|archive|draft|trash", "code": "validation|not_found|not_allowed|internal"}]`.
+  Tidak memuat pesan galat atau isi email. `internal` mencakup galat Gmail dan jaringan. Laravel
+  menyimpannya di `applied.failures` dan mengabaikan nilai di luar enum.
 
 ## 6. Perintah Laravel → agen (tahap 2, dikunci 23 Nov 2026)
 
@@ -296,3 +300,4 @@ Belum diambil:
 | 28 Nov 2026 | Bagian 6g: agen mengusulkan `trash` hanya untuk Spam; trash berarti Sampah Gmail (bisa dipulihkan), bukan hapus permanen. Bentuk data tidak berubah. |
 | 29 Nov 2026 | Bagian 5: field opsional `models` pada status batch. Agen bisa memakai beberapa provider berurutan (`LLM_PROVIDERS`). |
 | 6 Des 2026 | Bagian 6b dan 6f: `POST /v1/auth/logout` (Putuskan Gmail) dan `login_hint` opsional pada `POST /v1/auth/login`. |
+| 6 Des 2026 | Bagian 5: field opsional `report.results[].failures` (alasan gagal per langkah, enum). |

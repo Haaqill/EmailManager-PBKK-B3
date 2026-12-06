@@ -50,6 +50,13 @@ WRITE_TOOLS = {"label_thread", "archive_thread", "create_draft_reply"}
 TRASH_TOOL = "trash_thread"
 MAX_BATCH = 10
 MAX_CORRECTIONS = 2
+# Field hasil per item → nama langkah yang dilaporkan saat aksi itu gagal.
+_FAILURE_STEPS = {
+    "labels": "label",
+    "archived": "archive",
+    "trashed": "trash",
+    "draft_id": "draft",
+}
 
 logger = logging.getLogger("gmail_agent.graph")
 
@@ -235,6 +242,9 @@ class InboxGraph:
                 "trashed": False,
                 "actions_ok": 0,
                 "actions_failed": 0,
+                # Alasan gagal per langkah: hanya nama langkah dan ErrorCode, tanpa pesan
+                # galat atau isi email, agar aman dikirim ke Laravel.
+                "failures": [],
             }
             is_trash = item["action"] == "trash"
             # Trash tanpa konfirmasi eksplisit tidak menyentuh Gmail sama sekali.
@@ -251,6 +261,14 @@ class InboxGraph:
                     else:
                         hasil["actions_failed"] += 1
                         hasil["status"] = "failed"
+                        hasil["failures"].append(
+                            {
+                                "step": _FAILURE_STEPS[target],
+                                "code": tool_result.error_code.value
+                                if tool_result.error_code
+                                else "internal",
+                            }
+                        )
 
                 label_result = run(
                     tid,

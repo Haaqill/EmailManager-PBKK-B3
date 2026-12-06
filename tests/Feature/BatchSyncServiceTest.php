@@ -112,6 +112,30 @@ class BatchSyncServiceTest extends TestCase
         $this->assertSame(PlanDecision::Pending, $trash->decision);
     }
 
+    public function test_alasan_gagal_hanya_enum_dan_tampil_di_laporan(): void
+    {
+        $this->sync->sync($this->user->id, $this->fixture('batch_awaiting_review'));
+        $payload = $this->fixture('batch_done');
+        $payload['report']['results'][0]['status'] = 'failed';
+        $payload['report']['results'][0]['failures'] = [
+            ['step' => 'draft', 'code' => 'not_found'],
+            ['step' => 'draft', 'code' => 'Detail rahasia dari Gmail'],
+            ['step' => 'kirim', 'code' => 'internal'],
+            'bukan-array',
+        ];
+
+        $batch = $this->sync->sync($this->user->id, $payload);
+        $item = $this->item($batch, $payload['report']['results'][0]['item_id']);
+
+        $this->assertSame([['step' => 'draft', 'code' => 'not_found']], $item->applied['failures']);
+        $html = view('batch.partials.report', [
+            'items' => collect([$item]),
+            'resultCounts' => ['Gagal' => 1],
+        ])->render();
+        $this->assertStringContainsString('Membuat draf gagal: thread tidak ditemukan di Gmail', $html);
+        $this->assertStringNotContainsString('Detail rahasia', $html);
+    }
+
     public function test_sync_done_clears_transient_data_and_keeps_permanent_columns(): void
     {
         $batch = $this->sync->sync($this->user->id, $this->fixture('batch_awaiting_review'));

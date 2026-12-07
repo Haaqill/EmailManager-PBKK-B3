@@ -420,6 +420,29 @@ class SettingsPageTest extends TestCase
         $this->assertSame('failed', app(OllamaModels::class)->progress()['state']);
     }
 
+    public function test_unduhan_terhenti_bisa_diulang(): void
+    {
+        Queue::fake();
+        Http::fake([
+            '127.0.0.1:11434/api/tags' => Http::response(['models' => []]),
+            '*' => Http::response(['data' => []], 200),
+        ]);
+        $this->actingAs(User::factory()->create());
+        $ollama = app(OllamaModels::class);
+        $ollama->setProgress('pulling', 0);
+
+        // Job hilang (mis. pekerja antrean dimatikan): status tidak diperbarui lagi.
+        $this->travel(OllamaModels::STALL_SECONDS + 1)->seconds();
+        $this->assertSame('failed', $ollama->progress()['state']);
+
+        Livewire::test(LlmStatus::class)
+            ->call('check')
+            ->assertSee('Unduhan sebelumnya gagal')
+            ->call('pullModel')
+            ->assertSee('Mengunduh model qwen3:4b');
+        Queue::assertPushed(PullOllamaModel::class);
+    }
+
     // ------------------------------------------------------------- batch
 
     public function test_mulai_batch_tanpa_gmail_menautkan_ke_pengaturan(): void

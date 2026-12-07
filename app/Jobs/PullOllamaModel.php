@@ -26,9 +26,12 @@ class PullOllamaModel implements ShouldQueue, ShouldBeUnique
     {
         $ollama->setProgress('pulling');
         $last = -1;
-        $ok = $ollama->pull(function (int $percent) use ($ollama, &$last): void {
-            if ($percent !== $last) {
+        $lastWrite = time();
+        $ok = $ollama->pull(function (int $percent) use ($ollama, &$last, &$lastWrite): void {
+            // Tulis saat persen berubah, atau sebagai tanda hidup agar tidak dianggap terhenti.
+            if ($percent !== $last || time() - $lastWrite >= OllamaModels::HEARTBEAT_SECONDS) {
                 $last = $percent;
+                $lastWrite = time();
                 $ollama->setProgress('pulling', $percent);
             }
         });

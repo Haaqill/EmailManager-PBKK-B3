@@ -21,6 +21,12 @@ class OllamaModels
 
     public const PROGRESS_TTL_SECONDS = 7200;
 
+    /** Status "pulling" tanpa kabar selama ini dianggap terhenti (pekerja antrean mati/ditutup). */
+    public const STALL_SECONDS = 120;
+
+    /** Job memperbarui kemajuan paling lambat setiap sekian detik walau persen tidak berubah. */
+    public const HEARTBEAT_SECONDS = 30;
+
     /**
      * @param  array<string, mixed>  $config  config('services.llm.ollama')
      */
@@ -75,19 +81,33 @@ class OllamaModels
 
     /**
      * Kemajuan unduhan terakhir: state pulling|done|failed, percent 0..100.
+     * "pulling" yang tidak diperbarui lebih dari STALL_SECONDS dilaporkan sebagai failed,
+     * supaya pengguna bisa mencoba lagi bila job hilang di tengah jalan.
      *
      * @return array{state: string, percent: int}|null
      */
     public function progress(): ?array
     {
         $value = Cache::get($this->progressKey());
+        if (! is_array($value) || ! isset($value['state'], $value['percent'])) {
+            return null;
+        }
 
-        return is_array($value) ? $value : null;
+        $state = (string) $value['state'];
+        if ($state === 'pulling' && now()->getTimestamp() - (int) ($value['at'] ?? 0) > self::STALL_SECONDS) {
+            $state = 'failed';
+        }
+
+        return ['state' => $state, 'percent' => (int) $value['percent']];
     }
 
     public function setProgress(string $state, int $percent = 0): void
     {
-        Cache::put($this->progressKey(), ['state' => $state, 'percent' => max(0, min(100, $percent))], self::PROGRESS_TTL_SECONDS);
+        Cache::put($this->progressKey(), [
+            'state' => $state,
+            'percent' => max(0, min(100, $percent)),
+            'at' => now()->getTimestamp(),
+        ], self::PROGRESS_TTL_SECONDS);
     }
 
     /**

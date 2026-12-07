@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\BatchStatus;
+use App\Events\LlmKeyChanged;
+use App\Jobs\PullOllamaModel;
 use App\Livewire\BatchIndex;
 use App\Livewire\GmailConnection;
 use App\Livewire\LlmStatus;
@@ -10,9 +12,15 @@ use App\Models\User;
 use App\Services\Agent\AgentClient;
 use App\Services\Agent\AgentUnavailable;
 use App\Services\Agent\FakeAgentClient;
+use App\Services\Llm\LlmClient;
+use App\Services\Llm\LlmSettings;
+use App\Services\Llm\OllamaModels;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -307,6 +315,132 @@ class SettingsPageTest extends TestCase
         Livewire::test(LlmStatus::class)->call('check')
             ->assertSet('results.senopati.reason', 'kunci_kosong');
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'llm.kampus.test'));
+    }
+
+    // ------------------------------------------------------------- kunci dan Ollama
+
+    public function test_kunci_senopati_disimpan_terenkripsi_dan_dipakai_obrolan(): void
+    {
+        Event::fake([LlmKeyChanged::class]);
+        Http::fake(['llm.kampus.test/*' => Http::response(['data' => []], 200), '*' => Http::response([], 500)]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)
+            ->set('senopatiKey', '  kunci-dari-form-789  ')
+            ->call('saveKey')
+            ->assertSet('senopatiKey', '')
+            ->assertSee('Kunci Senopati disimpan')
+            ->assertSee('dari Pengaturan')
+            ->assertDontSee('kunci-dari-form-789');
+
+        Event::assertDispatchedTimes(LlmKeyChanged::class, 1);
+        $this->assertSame('kunci-dari-form-789', app(LlmSettings::class)->senopatiKey());
+        $raw = DB::table('app_settings')->value('value');
+        $this->assertStringNotContainsString('kunci-dari-form-789', (string) $raw);
+
+        // LlmClient dan pemeriksaan koneksi memakai kunci tersimpan, bukan .env.
+        $this->app->forgetInstance(LlmClient::class);
+        Livewire::test(LlmStatus::class)->call('check')->assertSet('results.senopati.reason', 'ok');
+        Http::assertSent(fn ($request) => $request->url() === 'https://llm.kampus.test/v1/models'
+            && $request->hasHeader('Authorization', 'Bearer kunci-dari-form-789'));
+    }
+
+    public function test_kunci_tidak_valid_ditolak_dan_bisa_dihapus(): void
+    {
+        Event::fake([LlmKeyChanged::class]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)
+            ->set('senopatiKey', "dua\nbaris")
+            ->call('saveKey')
+            ->assertHasErrors('senopatiKey');
+        $this->assertNull(app(LlmSettings::class)->senopatiKey());
+
+        app(LlmSettings::class)->setSenopatiKey('kunci-lama');
+        Livewire::test(LlmStatus::class)
+            ->assertSee('Hapus kunci tersimpan')
+            ->call('forgetKey')
+            ->assertSee('dari .env');
+        $this->assertNull(app(LlmSettings::class)->senopatiKey());
+        // Tanpa kunci tersimpan, nilai .env kembali dipakai.
+        $this->assertSame(self::KEY, app(LlmSettings::class)->applyTo(config('services.llm'))['senopati']['api_key']);
+        Event::assertDispatchedTimes(LlmKeyChanged::class, 2);
+    }
+
+    public function test_status_model_ollama_dan_tombol_unduh(): void
+    {
+        Queue::fake();
+        Http::fake([
+            '127.0.0.1:11434/api/tags' => Http::response(['models' => [['name' => 'qwen2.5:1.5b']]]),
+            '*' => Http::response(['data' => []], 200),
+        ]);
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test(LlmStatus::class)
+            ->call('check')
+            ->assertSet('ollama', ['reachable' => true, 'installed' => false])
+            ->assertSee('Model qwen3:4b belum terpasang')
+            ->call('pullModel')
+            ->assertSee('Mengunduh model qwen3:4b');
+
+        Queue::assertPushed(PullOllamaModel::class);
+        $component->assertSeeHtml('wire:poll.3s="refreshPull"');
+    }
+
+    public function test_ollama_tidak_terdeteksi_menautkan_unduhan(): void
+    {
+        Http::fake(['127.0.0.1:11434/*' => fn () => throw new ConnectionException('mati'), '*' => Http::response([], 200)]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)->call('check')
+            ->assertSee('Ollama tidak terdeteksi')
+            ->assertSee('https://ollama.com/download')
+            ->assertDontSee('Unduh model qwen3:4b');
+    }
+
+    public function test_job_unduh_model_mencatat_kemajuan(): void
+    {
+        $lines = implode("\n", [
+            json_encode(['status' => 'pulling manifest']),
+            json_encode(['status' => 'downloading', 'total' => 200, 'completed' => 50]),
+            json_encode(['status' => 'downloading', 'total' => 200, 'completed' => 200]),
+            json_encode(['status' => 'success']),
+        ]) . "\n";
+        Http::fake(['127.0.0.1:11434/api/pull' => Http::response($lines)]);
+        $ollama = app(OllamaModels::class);
+
+        (new PullOllamaModel())->handle($ollama);
+
+        $this->assertSame(['state' => 'done', 'percent' => 100], $ollama->progress());
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:11434/api/pull'
+            && $request['model'] === 'qwen3:4b');
+
+        Http::fake(['127.0.0.1:11434/api/pull' => Http::response(json_encode(['error' => 'tidak ada']) . "\n")]);
+        (new PullOllamaModel())->handle(app(OllamaModels::class));
+        $this->assertSame('failed', app(OllamaModels::class)->progress()['state']);
+    }
+
+    public function test_unduhan_terhenti_bisa_diulang(): void
+    {
+        Queue::fake();
+        Http::fake([
+            '127.0.0.1:11434/api/tags' => Http::response(['models' => []]),
+            '*' => Http::response(['data' => []], 200),
+        ]);
+        $this->actingAs(User::factory()->create());
+        $ollama = app(OllamaModels::class);
+        $ollama->setProgress('pulling', 0);
+
+        // Job hilang (mis. pekerja antrean dimatikan): status tidak diperbarui lagi.
+        $this->travel(OllamaModels::STALL_SECONDS + 1)->seconds();
+        $this->assertSame('failed', $ollama->progress()['state']);
+
+        Livewire::test(LlmStatus::class)
+            ->call('check')
+            ->assertSee('Unduhan sebelumnya gagal')
+            ->call('pullModel')
+            ->assertSee('Mengunduh model qwen3:4b');
+        Queue::assertPushed(PullOllamaModel::class);
     }
 
     // ------------------------------------------------------------- batch

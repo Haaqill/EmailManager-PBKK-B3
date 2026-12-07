@@ -38,3 +38,7 @@ token*.json
 
 # Hasil build NativePHP (installer dan aplikasi terekstrak)
 /nativephp/electron/dist
+
+# Agen Python beku untuk installer (gmail-agent/build_agent.ps1)
+/extras/
+/gmail-agent/build/

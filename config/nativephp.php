@@ -105,9 +105,11 @@ return [
         'content',
         'node_modules',
         '*/tests',
-        // Agen Python berisi credentials.json, gmail-agent/.env (kunci LLM), dan .venv.
-        // Belum dibundel; cara menjalankan agen dari aplikasi desktop belum diputuskan.
+        // Sumber agen Python berisi gmail-agent/.env (kunci LLM) dan .venv; yang dipasang
+        // adalah hasil gmail-agent/build_agent.ps1 di extras/agim-agent.
         'gmail-agent',
+        // Agen beku sudah dipasang terpisah lewat extraFiles (folder extras di samping aplikasi).
+        'extras',
         'body.json',
         'docs',
         'contracts',
@@ -194,6 +196,13 @@ return [
             'queues' => ['default'],
             'memory_limit' => 128,
             'timeout' => 60,
+            'sleep' => 3,
+        ],
+        // Unduhan model Ollama (App\Jobs\PullOllamaModel) bisa berjam-jam; dipisah dari antrean utama.
+        'downloads' => [
+            'queues' => ['downloads'],
+            'memory_limit' => 128,
+            'timeout' => 3660,
             'sleep' => 3,
         ],
     ],

@@ -2,8 +2,9 @@
 
 namespace App\Providers;
 
-use Native\Desktop\Facades\Window;
+use App\Services\Agent\AgentProcess;
 use Native\Desktop\Contracts\ProvidesPhpIni;
+use Native\Desktop\Facades\Window;
 
 class NativeAppServiceProvider implements ProvidesPhpIni
 {
@@ -14,6 +15,9 @@ class NativeAppServiceProvider implements ProvidesPhpIni
     public function boot(): void
     {
         Window::open();
+
+        // Agen Python beku (extras/agim-agent) ikut menyala dan dijaga tetap hidup.
+        app(AgentProcess::class)->start();
     }
 
     /**

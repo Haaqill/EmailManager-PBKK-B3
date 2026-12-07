@@ -237,3 +237,12 @@ def test_cli_memakai_user_dev_bila_tidak_diberikan(monkeypatch, command, expecte
 
     assert auth.main() == 0
     assert calls == [expected]
+
+
+
+def test_client_secret_file_bisa_diatur_dari_environment(monkeypatch, tmp_path):
+    monkeypatch.delenv("GMAIL_CLIENT_SECRET_FILE", raising=False)
+    assert auth._client_secret_file().name == "credentials.json"
+
+    monkeypatch.setenv("GMAIL_CLIENT_SECRET_FILE", str(tmp_path / "client.json"))
+    assert auth._client_secret_file() == tmp_path / "client.json"

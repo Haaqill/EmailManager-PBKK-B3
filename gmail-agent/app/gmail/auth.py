@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import hmac
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import sys
@@ -39,7 +40,16 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-CLIENT_SECRET_FILE = Path(__file__).resolve().parents[2] / "credentials.json"
+
+
+def _client_secret_file() -> Path:
+    """GMAIL_CLIENT_SECRET_FILE dipakai aplikasi desktop (agen beku PyInstaller), karena
+    folder proyek tidak ada di sana; tanpa variabel itu, credentials.json di folder proyek."""
+    configured = os.environ.get("GMAIL_CLIENT_SECRET_FILE", "").strip()
+    return Path(configured) if configured else Path(__file__).resolve().parents[2] / "credentials.json"
+
+
+CLIENT_SECRET_FILE = _client_secret_file()
 # InstalledAppFlow chooses a free loopback port at runtime. The exact URI sent
 # in the authorization request is therefore http://localhost:<free-port>/.
 OAUTH_REDIRECT_HOST = "localhost"

@@ -6,6 +6,7 @@ use App\Models\BatchPlanItem;
 use App\Models\ChatMessage;
 use App\Models\User;
 use App\Services\Agent\AgentClient;
+use App\Services\Agent\AgentProcess;
 use App\Services\Agent\FakeAgentClient;
 use App\Services\Agent\HttpAgentClient;
 use App\Services\Llm\LlmClient;
@@ -43,6 +44,17 @@ class AppServiceProvider extends ServiceProvider
         ));
 
         $this->app->bind(AgentClient::class, function ($app) {
+            // Aplikasi desktop: selalu agen beku bawaan, dengan token per komputer.
+            $desktop = $app->make(AgentProcess::class);
+            if ($desktop->bundled()) {
+                return new HttpAgentClient(
+                    $app->make(HttpFactory::class),
+                    $desktop->url(),
+                    $desktop->token(),
+                    (int) config('agent.timeout', 10),
+                );
+            }
+
             $driver = config('agent.driver');
 
             return match ($driver) {
@@ -72,5 +84,10 @@ class AppServiceProvider extends ServiceProvider
         Model::preventLazyLoading(! $this->app->isProduction());
 
         Gate::define('admin', fn (User $user): bool => $user->isAdmin());
+
+        // Banner demo dan pilihan driver lain membaca agent.driver; di desktop agen asli selalu ada.
+        if ($this->app->make(AgentProcess::class)->bundled()) {
+            config(['agent.driver' => 'http']);
+        }
     }
 }

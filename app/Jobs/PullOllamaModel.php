@@ -22,6 +22,14 @@ class PullOllamaModel implements ShouldQueue, ShouldBeUnique
 
     public int $uniqueFor = OllamaModels::PULL_TIMEOUT_SECONDS;
 
+    /** Antrean sendiri agar unduhan berjam-jam tidak menahan job proses email. */
+    public const QUEUE = 'downloads';
+
+    public function __construct()
+    {
+        $this->onQueue(self::QUEUE);
+    }
+
     public function handle(OllamaModels $ollama): void
     {
         $ollama->setProgress('pulling');

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BatchStatus;
+use App\Jobs\PullOllamaModel;
 use App\Jobs\RunBatchOperationJob;
 use App\Jobs\SyncBatchStatusJob;
 use App\Models\Batch;
@@ -33,7 +34,7 @@ Schedule::command('batches:prune-review-data')->hourly();
 // Sesi obrolan yang dihapus pengguna lebih dari ChatSession::RETENTION_DAYS hari lalu dihapus permanen.
 Schedule::command('model:prune', ['--model' => [ChatSession::class]])->daily();
 
-DevCommands::artisan('queue:work --sleep=1 --timeout=' . Batch::WORKER_TIMEOUT . ' --tries=1', 'queue');
+DevCommands::artisan('queue:work --queue=default,' . PullOllamaModel::QUEUE . ' --sleep=1 --timeout=' . Batch::WORKER_TIMEOUT . ' --tries=1', 'queue');
 DevCommands::artisan('schedule:work', 'scheduler');
 
 // Server agen Python ikut dijalankan bila Laravel memakai driver http dan venv sudah dibuat.

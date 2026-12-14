@@ -57,7 +57,7 @@ Legenda: **Selesai** = berfungsi dan teruji. **Demo** = UI jadi, tetapi data tir
 |---|---|---|
 | Login, registrasi, profil (Breeze) | Selesai | Akun demo dari seeder: `demo@inbox-manager.test` / `password` (hanya lokal). |
 | Obrolan `/chat` (Livewire, streaming) | Selesai | LLM sungguhan dengan fallback Senopati → Ollama; menampilkan model dan latensi; catatan "AI dapat membuat kesalahan". Obrolan ini LLM biasa, **belum** terhubung ke Gmail atau agen. |
-| API `POST /api/chat-ai` dan `/stream` (SSE) | Selesai | Sanctum, rate limit 10/menit, konteks 10 pesan terakhir. Prompt disimpan **tanpa redaksi**. Lihat README bagian P11. |
+| API `POST /api/chat-ai` dan `/stream` (SSE) | Selesai | Sanctum, rate limit 10/menit, konteks 10 pesan terakhir. Prompt disimpan **tanpa redaksi**. Lihat `docs/api-chat.md`. |
 | Riwayat `/riwayat` | Selesai | Daftar sesi dan detail pesan; sesi chat bisa dilanjutkan; teks panjang tanpa spasi tidak meluber. |
 | Skema data agen (P9) | Selesai | `chat_sessions`, `chat_messages`, `batch_plan_items`, `tool_execution_logs` (polymorphic); eager loading, `preventLazyLoading`. |
 | Kontrak batch: `batches`, `BatchSyncService` | Selesai | Menyimpan payload agen sesuai kontrak; menolak enum tidak valid; keputusan lokal tidak ditimpa sync. |
@@ -178,7 +178,7 @@ Bobot P15 terbesar ada pada build desktop (35%) dan UI responsif saat tool berja
 | Laravel dan agen belum terhubung (driver `http` dan FastAPI belum ada) | `/batch` hanya demo; inti produk belum berjalan ujung ke ujung | kontrak bagian 6 |
 | Kolom lama `draft_body` dan `reason` di `batch_plan_items` menyimpan teks secara kekal | Bertentangan dengan kebijakan data sementara | kontrak bagian 3b |
 | `batches:prune-review-data` belum dijadwalkan | Data review batch yang ditinggalkan tidak pernah dibersihkan otomatis | kontrak bagian 3b |
-| Prompt API chat disimpan tanpa redaksi | Data pribadi yang diketik pengguna tersimpan apa adanya | README P11 |
+| Prompt API chat disimpan tanpa redaksi | Data pribadi yang diketik pengguna tersimpan apa adanya | `docs/api-chat.md` |
 | Tiga kode peringatan Fase 2 belum dihasilkan | Draf ke penerima baru atau domain berbeda tidak diberi peringatan | kontrak bagian 4 |
 | Nilai Senopati di `.env.example` salah tempat (`LLM_SENOPATI_MODEL` berisi URL, `LLM_SENOPATI_KEY` berisi nama model) | Membingungkan saat setup baru | `.env.example` |
 | Confidence belum terkalibrasi; dataset 10 thread | Level tidak boleh dipakai untuk keputusan otomatis | bagian 5 |
@@ -257,7 +257,8 @@ mengubah UI.
 
 | Dokumen | Isi |
 |---|---|
-| `README.md` | Setup Laravel, API chat (P11), skema dan relasi (P9) |
+| `README.md` | Ringkasan, setup, pengujian, dan indeks dokumentasi |
+| `docs/api-chat.md`, `docs/skema-data.md` | API chat (P11), skema dan relasi (P9) |
 | `gmail-agent/README.md` | Setup agen, OAuth Gmail |
 | `docs/contract-laravel-python.md` | Kontrak data dan perintah Laravel ↔ agen |
 | `docs/demo-skenario.md` | Langkah demo `/batch` |

@@ -13,7 +13,10 @@ class NativeAppServiceProvider implements ProvidesPhpIni
      */
     public function boot(): void
     {
-        Window::open();
+        Window::open()
+            ->title('AGIM - Agentic Gmail Inbox Manager')
+            ->width(1280)
+            ->height(850);
     }
 
     /**

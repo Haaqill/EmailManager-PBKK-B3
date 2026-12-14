@@ -34,7 +34,7 @@ bukan akun sungguhan. Akun ini sama dengan yang dibuat `AgentDemoSeeder`.
 Pada mode ini **agen disimulasikan**. Tidak ada email Gmail yang dibaca dan tidak ada LLM yang
 dipanggil untuk batch. Delapan item berasal dari `resources/demo/batch_awaiting_review.json`
 (fiktif), statusnya maju berdasarkan waktu, dan "eksekusi" hanya menghitung laporan dari keputusan
-Anda. Tingkat keyakinan di data contoh juga ditulis tangan, bukan hasil model.
+pengguna. Tingkat keyakinan di data contoh juga ditulis tangan, bukan hasil model.
 
 Kode peringatan: dari agen sungguhan, saat ini hanya `UNRESOLVED_PLACEHOLDER` yang benar-benar
 dihasilkan (placeholder data pribadi yang gagal dipulihkan). `REPLY_TO_DOMAIN_MISMATCH` di item

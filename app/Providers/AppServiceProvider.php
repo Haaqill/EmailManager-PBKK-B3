@@ -13,9 +13,10 @@ use App\Services\Llm\LlmClient;
 use App\Services\Llm\LlmHealth;
 use App\Services\Llm\LlmSettings;
 use App\Services\Llm\OllamaModels;
-use Illuminate\Http\Client\Factory as HttpFactory;
+use App\Services\Security\InstallEncrypter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
@@ -27,6 +28,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Kunci instalasi di folder data pengguna; tidak pernah ikut installer.
+        $this->app->singleton(InstallEncrypter::class, fn ($app) => new InstallEncrypter(
+            storage_path('app' . DIRECTORY_SEPARATOR . 'private' . DIRECTORY_SEPARATOR . 'install.key'),
+            $app->make('encrypter'),
+        ));
+
         // Kunci Senopati dari Pengaturan (LlmSettings) mengesampingkan .env; config/services.php tetap.
         $this->app->singleton(LlmClient::class, fn ($app) => new LlmClient(
             $app->make(HttpFactory::class),

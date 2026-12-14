@@ -4,6 +4,7 @@ namespace App\Services\Agent;
 
 use App\Models\AppSetting;
 use App\Services\Llm\LlmSettings;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Sleep;
 use Native\Desktop\Facades\ChildProcess;
@@ -56,7 +57,12 @@ class AgentProcess
     /** Token Laravel ↔ agen, dibuat sekali per komputer dan disimpan terenkripsi. */
     public function token(): string
     {
-        $stored = AppSetting::query()->where('key', self::TOKEN_SETTING)->first()?->value;
+        try {
+            $stored = AppSetting::query()->where('key', self::TOKEN_SETTING)->first()?->value;
+        } catch (DecryptException) {
+            // Kunci instalasi hilang: token lama tak terbaca, buat yang baru (agen ikut dinyalakan ulang).
+            $stored = null;
+        }
         if (is_string($stored) && strlen($stored) >= 32) {
             return $stored;
         }

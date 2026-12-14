@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Casts\InstallEncrypted;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Satu pengaturan per instalasi. Nilai selalu terenkripsi di database (cast encrypted,
- * memakai APP_KEY) dan tidak boleh ditulis ke log atau ditampilkan utuh di UI.
+ * Satu pengaturan per instalasi. Nilai selalu terenkripsi di database dengan kunci instalasi
+ * (bukan APP_KEY, yang sama di semua installer) dan tidak boleh ditulis ke log atau ditampilkan
+ * utuh di UI.
  */
 class AppSetting extends Model
 {
@@ -16,6 +18,6 @@ class AppSetting extends Model
 
     protected function casts(): array
     {
-        return ['value' => 'encrypted'];
+        return ['value' => InstallEncrypted::class];
     }
 }

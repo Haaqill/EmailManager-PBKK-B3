@@ -8,7 +8,7 @@ return [
      * It is used to determine if the app needs to be updated.
      * Increment this value every time you release a new version of your app.
      */
-    'version' => env('NATIVEPHP_APP_VERSION', '1.0.0'),
+    'version' => env('NATIVEPHP_APP_VERSION', '0.9.0'),
 
     /**
      * The ID of your application. This should be a unique identifier
@@ -114,6 +114,17 @@ return [
         'docs',
         'contracts',
         'tests',
+        // Data dev di storage/app: kunci instalasi, registry agen, dan berkas pribadi lain.
+        // Aplikasi terpasang membuat miliknya sendiri di folder data pengguna.
+        'storage/app/private/*',
+        'storage/app/*.sqlite',
+        'storage/app/*.sqlite-*',
+        // Berkas alat bantu pengembang.
+        '.claude',
+        '.mcp.json',
+        'boost.json',
+        'CLAUDE.md',
+        'AGENTS.md',
     ],
 
     /**

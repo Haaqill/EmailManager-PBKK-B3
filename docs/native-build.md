@@ -40,6 +40,28 @@ Dua masalah lingkungan yang ditemui:
    `native:run`). Diatasi dengan menjalankan skrip unduhnya secara manual:
    `node install.js` di `vendor/nativephp/desktop/resources/electron/node_modules/electron`.
 
+## Membuat installer untuk tester (0.9.x)
+
+Versi ada di `config/nativephp.php` (`NATIVEPHP_APP_VERSION`, bawaan `0.9.0`); naikkan untuk tiap
+perbaikan bug selama masa uji.
+
+```powershell
+# 1. Agen Python beku + credentials.json OAuth client yang sekarang -> extras/agim-agent
+cd gmail-agent; powershell -ExecutionPolicy Bypass -File build_agent.ps1; cd ..
+# 2. Aset dan installer
+npm run build
+php artisan native:build win x64     # nativephp/electron/dist/AGIM-0.9.0-setup.exe
+```
+
+Sebelum dibagikan, periksa di laptop bersih tanpa PHP dan Python (daftar periksa di dokumen
+rencana): AGIM terbuka tanpa terminal, login Gmail dengan akun test user, kunci Senopati
+tersimpan dan Obrolan menjawab, satu batch sampai laporan (Senopati dan Ollama), Putuskan Gmail,
+dan data tetap ada setelah AGIM ditutup lalu dibuka.
+
+Di aplikasi desktop, login Google dan tombol "Buka di Gmail" dibuka di browser bawaan lewat
+`Shell::openExternal`, karena tautan `target="_blank"` membuka jendela Electron dan Google menolak
+login di jendela tertanam.
+
 ## Perubahan di repo
 
 | File | Isi |
@@ -56,7 +78,9 @@ menyalin `.env` setelah membuang kunci di `cleanup_env_keys`. Tambahan dari bawa
 
 - `cleanup_exclude_files`:
   - `gmail-agent` (berisi `credentials.json`, `gmail-agent/.env` dengan kunci LLM, dan `.venv`);
-  - `body.json`, `docs`, `contracts`, `tests`.
+  - `body.json`, `docs`, `contracts`, `tests`;
+  - `storage/app/private/*` dan `storage/app/*.sqlite*` (kunci instalasi dan registry agen dev);
+  - berkas alat bantu pengembang (`.claude`, `.mcp.json`, `boost.json`, `CLAUDE.md`, `AGENTS.md`).
 - `cleanup_env_keys`:
   - `*_PASSWORD`, `LLM_*_KEY`, `AGENT_TOKEN`;
   - `APP_ENV` dan `APP_DEBUG`, supaya build memakai bawaan `config/app.php` (production, debug
@@ -83,9 +107,13 @@ Hasil build sudah diperiksa:
 - **Server PHP aplikasi (`127.0.0.1:8100`) bisa diakses dari browser biasa** di laptop yang
   sama, baik di dev maupun production (HTTP 200 saat diuji). Aksesnya tetap butuh login, tetapi
   program lain di laptop bisa memanggilnya.
-- **`APP_KEY` dari `.env` dev ikut terbundel.** Semua installer memakai kunci yang sama, dan
-  kunci dev developer ikut tersebar. Perlu diputuskan sebelum installer dibagikan, mis. memakai
-  kunci khusus build.
+- **`APP_KEY` ikut terbundel dan sama di semua installer.** NativePHP memakainya untuk
+  menandatangani event Electron, jadi tidak bisa diganti per laptop. Sebagai gantinya, rahasia di
+  tabel `app_settings` (kunci Senopati, token agen) dienkripsi dengan **kunci instalasi**
+  (`App\Services\Security\InstallEncrypter`): kunci acak yang dibuat saat pertama dipakai di
+  `storage/app/private/install.key`, yang di aplikasi terpasang berada di folder data pengguna.
+  Database satu laptop tidak terbaca dengan `APP_KEY` dari installer. Build sebaiknya tetap memakai
+  `APP_KEY` khusus build, bukan kunci dev pribadi.
 - Installer belum ditandatangani (code signing), jadi Windows SmartScreen kemungkinan
   memperingatkan saat dipasang.
 

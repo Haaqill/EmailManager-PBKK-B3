@@ -26,7 +26,7 @@ class LlmSettings
         try {
             $value = AppSetting::query()->where('key', self::SENOPATI_KEY)->first()?->value;
         } catch (QueryException|DecryptException) {
-            // Tabel belum dimigrasi, atau APP_KEY berganti sehingga nilai lama tak terbaca.
+            // Tabel belum dimigrasi, atau kunci instalasi hilang sehingga nilai lama tak terbaca.
             return null;
         }
 

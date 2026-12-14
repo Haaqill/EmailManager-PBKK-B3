@@ -41,7 +41,7 @@ class ChatAgent extends Component
     /** Nama provider LLM untuk status kegiatan di UI. */
     private const PROVIDER_NAMES = ['senopati' => 'Senopati', 'ollama' => 'Ollama (lokal)'];
 
-    public const ERROR_UNAVAILABLE = 'Layanan AI sedang tidak tersedia. Pesan Anda sudah tersimpan; silakan coba lagi.';
+    public const ERROR_UNAVAILABLE = 'Model AI tidak terjangkau. Nyalakan VPN kampus untuk Senopati, atau siapkan Ollama di Pengaturan. Pesan Anda sudah tersimpan; tekan Coba lagi.';
 
     #[Locked]
     public ?int $sessionId = null;

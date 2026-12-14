@@ -18,9 +18,14 @@
             </div>
         </div>
 
-        <div class="min-w-0 flex-1 lg:min-h-0">
+        <div class="flex min-w-0 flex-1 flex-col lg:min-h-0">
             <h1 class="sr-only">Obrolan</h1>
-            <livewire:chat-agent :session-id="$session?->id" :key="'chat-' . ($session?->id ?? 'baru')" />
+            <div class="shrink-0">
+                <livewire:onboarding-checklist />
+            </div>
+            <div class="min-w-0 lg:min-h-0 lg:flex-1">
+                <livewire:chat-agent :session-id="$session?->id" :key="'chat-' . ($session?->id ?? 'baru')" />
+            </div>
         </div>
     </div>
 </x-app-layout>

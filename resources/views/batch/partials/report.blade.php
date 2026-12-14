@@ -10,6 +10,9 @@
         'not_allowed' => 'aksi ini tidak diizinkan untuk item tersebut',
         'validation' => 'data aksi tidak valid',
     ];
+    // Akun Gmail saat batch dimulai (authuser) dan mode desktop (tautan dibuka lewat Shell).
+    $gmailAccount = isset($batch) ? $batch->gmail_account : null;
+    $desktop ??= false;
 @endphp
 
 <section aria-labelledby="judul-laporan" class="space-y-4">
@@ -23,7 +26,10 @@
                 </div>
             @endforeach
         </dl>
-        <p class="mt-3 text-xs text-slate-500">Isi email dan draf sudah dihapus dari aplikasi setelah batch selesai.</p>
+        <p class="mt-3 text-xs text-slate-500">
+            AGIM tidak pernah mengirim email. Draf balasan tersimpan di Gmail dan baru terkirim bila Anda
+            mengirimnya sendiri dari Gmail. Isi email dan draf sudah dihapus dari aplikasi setelah batch selesai.
+        </p>
     </div>
 
     <ul class="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white" aria-label="Hasil per item">
@@ -45,8 +51,27 @@
                         <p class="mt-1 break-words text-xs text-slate-600">
                             @if ($applied['labels'] ?? []) Label: {{ implode(', ', $applied['labels']) }}. @endif
                             @if ($applied['archived'] ?? false) Diarsipkan. @endif
-                            @if ($applied['draft_id'] ?? null) Draf dibuat. @endif
                         </p>
+                        @if ($applied['draft_id'] ?? null)
+                            <p class="mt-1 text-xs font-medium text-amber-800" data-draf-belum-terkirim>
+                                Draf tersimpan, belum terkirim. Periksa dan kirim dari Gmail.
+                            </p>
+                        @endif
+                    @endif
+                    @php
+                        $gmailUrl = ($applied['draft_id'] ?? null) || ($applied['labels'] ?? []) || ($applied['archived'] ?? false)
+                            ? $item->gmailUrl($gmailAccount) : null;
+                    @endphp
+                    @if ($gmailUrl)
+                        <a href="{{ $gmailUrl }}" target="_blank" rel="noopener noreferrer"
+                           @if ($desktop) wire:click.prevent="openInGmail('{{ $item->item_id }}')" @endif
+                           class="mt-2 inline-flex min-h-9 items-center gap-1 rounded-md bg-white px-3 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 {{ $focus }}">
+                            Buka di Gmail
+                            <span class="sr-only">(terbuka di browser)</span>
+                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5h5v5M19 5l-8 8M10 5H5v14h14v-5" />
+                            </svg>
+                        </a>
                     @endif
                     @if ($applied['failures'] ?? [])
                         <ul class="mt-1 space-y-0.5 text-xs text-red-800" aria-label="Alasan gagal">

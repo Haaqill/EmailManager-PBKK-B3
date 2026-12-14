@@ -54,6 +54,7 @@ class BatchStarter
                 'agent_batch_id' => $id,
                 'status' => BatchStatus::Queued,
                 'filters' => $filters,
+                'gmail_account' => $this->gmailAccount($user),
             ]));
         });
 
@@ -65,6 +66,19 @@ class BatchStarter
         }
 
         return $result;
+    }
+
+    /**
+     * Alamat Gmail yang sedang terhubung, untuk tautan "Buka di Gmail" di laporan. Tanpa alamat,
+     * tautan tetap ada tetapi Gmail membuka akun bawaan browser.
+     */
+    private function gmailAccount(User $user): ?string
+    {
+        try {
+            return $this->agent->getGmailStatus($user->id)['email'] ?? null;
+        } catch (AgentUnavailable|InvalidAgentPayload) {
+            return null;
+        }
     }
 
     public function activeBatch(User $user): ?Batch

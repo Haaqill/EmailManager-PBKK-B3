@@ -312,6 +312,15 @@ def test_auth_gmail_meneruskan_status_dan_memetakan_galat_login(
             status = client.get("/v1/auth/status", headers=_headers())
             assert status.json() == {"status": "expired"}
 
+            monkeypatch.setattr(routes_module, "auth_status", lambda user_id: "connected")
+            monkeypatch.setattr(routes_module, "connected_email", lambda user_id: "alice@gmail.test")
+            status = client.get("/v1/auth/status", headers=_headers())
+            assert status.json() == {"status": "connected", "email": "alice@gmail.test"}
+
+            monkeypatch.setattr(routes_module, "connected_email", lambda user_id: None)
+            status = client.get("/v1/auth/status", headers=_headers())
+            assert status.json() == {"status": "connected"}
+
             monkeypatch.setattr(
                 routes_module,
                 "begin_login",

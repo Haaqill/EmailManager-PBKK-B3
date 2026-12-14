@@ -62,7 +62,12 @@ final class HttpAgentClient implements AgentClient
             throw InvalidAgentPayload::field('status');
         }
 
-        return ['status' => $status];
+        // Alamat hanya untuk tautan "Buka di Gmail"; bentuk yang tidak valid dibuang, bukan galat.
+        $email = $payload->email ?? null;
+        $email = $status === 'connected' && is_string($email) && strlen($email) <= 254
+            && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : null;
+
+        return $email === null ? ['status' => $status] : ['status' => $status, 'email' => $email];
     }
 
     public function startGmailLogin(int $userId, ?string $loginHint = null): array

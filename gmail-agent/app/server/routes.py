@@ -12,6 +12,7 @@ from app.gmail.auth import (
     OAuthConfigurationError,
     ReauthRequired,
     auth_status,
+    connected_email,
     begin_login,
     revoke_and_logout,
 )
@@ -68,7 +69,11 @@ def create_router(manager: BatchManager) -> APIRouter:
         user_id = await get_current_user(request)
         return manager.cancel(batch_id, user_id)
 
-    @router.get("/v1/auth/status", response_model=AuthStatusResponse)
+    @router.get(
+        "/v1/auth/status",
+        response_model=AuthStatusResponse,
+        response_model_exclude_none=True,
+    )
     async def get_auth_status(request: Request):
         user_id = await get_current_user(request)
         try:
@@ -80,11 +85,15 @@ def create_router(manager: BatchManager) -> APIRouter:
         if backend == "mock":
             return {"status": "connected"}
         try:
-            return {"status": auth_status(user_id)}
+            status = auth_status(user_id)
         except ReauthRequired:
             raise AgentError(
                 503, "gmail_unavailable", "Gmail tidak tersedia."
             ) from None
+        if status != "connected":
+            return {"status": status}
+        email = connected_email(user_id)
+        return {"status": status, "email": email} if email else {"status": status}
 
     @router.post("/v1/auth/login", response_model=BeginLoginResponse)
     async def start_login(request: Request):
@@ -112,7 +121,11 @@ def create_router(manager: BatchManager) -> APIRouter:
                 503, "gmail_unavailable", "Gmail tidak tersedia."
             ) from None
 
-    @router.post("/v1/auth/logout", response_model=AuthStatusResponse)
+    @router.post(
+        "/v1/auth/logout",
+        response_model=AuthStatusResponse,
+        response_model_exclude_none=True,
+    )
     async def logout(request: Request):
         """Putuskan Gmail: cabut izin di Google dan hapus token dari keyring."""
         user_id = await get_current_user(request)

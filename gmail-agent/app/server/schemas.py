@@ -48,6 +48,8 @@ class BeginLoginRequest(_RequestModel):
 
 class AuthStatusResponse(BaseModel):
     status: Literal["connected", "not_connected", "expired"]
+    # Hanya saat connected dan alamatnya diketahui; dipakai Laravel untuk tautan "Buka di Gmail".
+    email: str | None = None
 
 
 class BeginLoginResponse(BaseModel):

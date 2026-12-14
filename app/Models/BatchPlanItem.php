@@ -62,6 +62,21 @@ class BatchPlanItem extends Model
         ];
     }
 
+    /**
+     * Tautan thread ini di Gmail web (draf balasan ada di bagian bawah thread), atau null bila
+     * thread_id bukan ID Gmail. authuser memilih akun yang terhubung saat batch dimulai.
+     */
+    public function gmailUrl(?string $account): ?string
+    {
+        if (! is_string($this->thread_id) || preg_match('/^[A-Za-z0-9]{1,64}$/', $this->thread_id) !== 1) {
+            return null;
+        }
+
+        $query = $account !== null && $account !== '' ? '?authuser=' . rawurlencode($account) : '';
+
+        return 'https://mail.google.com/mail/' . $query . '#all/' . $this->thread_id;
+    }
+
     /** Aksi yang akan dijalankan: pilihan pengguna, atau usulan agen. */
     public function effectiveAction(): PlanAction
     {

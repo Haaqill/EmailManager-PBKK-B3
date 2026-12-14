@@ -74,6 +74,13 @@ def oauth_setup(tmp_path, monkeypatch):
         "set_password",
         lambda service, username, value: keyring.__setitem__(username, value),
     )
+    monkeypatch.setattr(
+        auth.keyring,
+        "delete_password",
+        lambda service, username: keyring.pop(username, None),
+    )
+    # Tanpa jaringan: alamat Gmail tidak diketahui kecuali tes mengaturnya.
+    monkeypatch.setattr(auth, "_fetch_email", lambda creds: None)
     flows = []
 
     def create_flow(path, scopes, **kwargs):
@@ -363,5 +370,100 @@ def test_putus_gmail_membatalkan_login_yang_menunggu_dan_menghapus_token(
     assert "alice" not in auth._pending_logins
     assert pending.cancelled.is_set()
     _wait_for_thread(pending.thread)
-    assert deleted == ["oauth-token:alice"]
+    assert deleted == ["oauth-token:alice", "oauth-token:alice:email"]
     assert keyring == {}
+
+
+def test_login_menyimpan_alamat_gmail_akun_yang_dipilih(oauth_setup, monkeypatch):
+    keyring, _ = oauth_setup
+    monkeypatch.setattr(auth, "_fetch_email", lambda creds: "alice@gmail.test")
+
+    auth.begin_login("alice")
+    pending = auth._pending_logins["alice"]
+    _callback(pending)
+    _wait_for_thread(pending.thread)
+
+    assert keyring["oauth-token:alice:email"] == "alice@gmail.test"
+    assert auth.connected_email("alice") == "alice@gmail.test"
+
+
+def test_login_akun_lain_menghapus_alamat_lama_bila_profil_gagal(oauth_setup):
+    keyring, _ = oauth_setup
+    keyring["oauth-token:alice:email"] = "akun-lama@gmail.test"
+
+    auth.begin_login("alice")
+    pending = auth._pending_logins["alice"]
+    _callback(pending)
+    _wait_for_thread(pending.thread)
+
+    assert "oauth-token:alice:email" not in keyring
+
+
+def test_alamat_login_lama_diambil_sekali_dari_profil(oauth_setup, monkeypatch):
+    keyring, _ = oauth_setup
+    fetched = []
+    monkeypatch.setattr(
+        auth, "_load", lambda user_id: _Credentials(valid=True, expired=False, refresh_token="r")
+    )
+    monkeypatch.setattr(
+        auth, "_fetch_email", lambda creds: fetched.append(creds) or "bob@gmail.test"
+    )
+
+    assert auth.connected_email("bob") == "bob@gmail.test"
+    assert auth.connected_email("bob") == "bob@gmail.test"
+    assert len(fetched) == 1
+
+
+def test_alamat_kosong_bila_kredensial_tidak_valid(oauth_setup, monkeypatch):
+    monkeypatch.setattr(
+        auth, "_load", lambda user_id: _Credentials(valid=False, expired=True, refresh_token=None)
+    )
+    monkeypatch.setattr(
+        auth, "_fetch_email", lambda creds: pytest.fail("profil tidak boleh diambil")
+    )
+
+    assert auth.connected_email("bob") is None
+
+
+class _ProfileResponse:
+    def __init__(self, status_code: int, body):
+        self.status_code = status_code
+        self._body = body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _ProfileResponse(401, {"emailAddress": "alice@gmail.test"}),
+        _ProfileResponse(200, {"emailAddress": "bukan email"}),
+        _ProfileResponse(200, {}),
+        _ProfileResponse(200, ValueError("bukan json")),
+    ],
+)
+def test_profil_yang_tidak_valid_tidak_menghasilkan_alamat(monkeypatch, response):
+    monkeypatch.setattr(auth.requests, "get", lambda *args, **kwargs: response)
+
+    assert auth._fetch_email(_Credentials(valid=True, expired=False, refresh_token="r")) is None
+
+
+def test_profil_dibaca_dengan_token_akses_dan_batas_waktu(monkeypatch):
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return _ProfileResponse(200, {"emailAddress": "alice@gmail.test"})
+
+    monkeypatch.setattr(auth.requests, "get", fake_get)
+
+    assert auth._fetch_email(_Credentials(valid=True, expired=False, refresh_token="r")) == "alice@gmail.test"
+    assert calls == [
+        (
+            auth.PROFILE_URL,
+            {"headers": {"Authorization": "Bearer access-token"}, "timeout": auth.PROFILE_TIMEOUT_S},
+        )
+    ]

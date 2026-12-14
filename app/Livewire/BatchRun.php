@@ -16,6 +16,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Native\Desktop\Facades\Shell;
 
 /**
  * Halaman /batch/{batch}: tahap berjalan, review, eksekusi, laporan, dan status akhir.
@@ -236,6 +237,20 @@ class BatchRun extends Component
         });
     }
 
+    /**
+     * Aplikasi desktop: buka thread di browser bawaan, bukan di jendela AGIM. Di browser biasa
+     * tautan dibuka langsung oleh <a target="_blank">, jadi aksi ini tidak dipanggil.
+     */
+    public function openInGmail(string $itemId): void
+    {
+        $batch = $this->batch;
+        $this->authorize('view', $batch);
+        $url = $batch->items->firstWhere('item_id', $itemId)?->gmailUrl($batch->gmail_account);
+        if ($url !== null) {
+            Shell::openExternal($url);
+        }
+    }
+
     public function render(): View
     {
         $batch = $this->batch;
@@ -283,6 +298,7 @@ class BatchRun extends Component
                 'Ditolak' => $items->where('result_status', 'rejected')->count(),
             ],
             'demo' => config('agent.driver') === 'fake',
+            'desktop' => (bool) config('nativephp-internal.running'),
         ]);
     }
 

@@ -9,6 +9,7 @@ use App\Services\Agent\InvalidAgentPayload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
+use Native\Desktop\Facades\Shell;
 
 /**
  * Status Gmail pengguna, tombol Hubungkan Gmail, dan Putuskan Gmail (kontrak 6f).
@@ -73,6 +74,23 @@ class GmailConnection extends Component
 
         $this->errorMessage = null;
         $this->waitingUntil = now()->addSeconds(self::WAIT_SECONDS)->getTimestamp();
+        $this->openLogin();
+    }
+
+    /**
+     * Aplikasi desktop: halaman login Google dibuka di browser bawaan. Google menolak login di
+     * jendela aplikasi tertanam, dan tautan target="_blank" di NativePHP membuka jendela Electron.
+     */
+    public function openLogin(): void
+    {
+        if ($this->authUrl !== null && $this->isDesktop()) {
+            Shell::openExternal($this->authUrl);
+        }
+    }
+
+    public function isDesktop(): bool
+    {
+        return (bool) config('nativephp-internal.running');
     }
 
     /**

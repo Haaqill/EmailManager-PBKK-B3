@@ -44,7 +44,9 @@ interface AgentClient
     public function cancel(int $userId, string $agentBatchId): void;
 
     /**
-     * @return array{status: 'connected'|'not_connected'|'expired'}
+     * `email` adalah alamat akun Gmail yang terhubung bila agen mengetahuinya (hanya saat connected).
+     *
+     * @return array{status: 'connected'|'not_connected'|'expired', email?: string}
      *
      * @throws AgentUnavailable
      */

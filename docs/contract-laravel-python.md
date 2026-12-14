@@ -176,7 +176,7 @@ menunggu hasil percobaan `native:build` (bagian 7).
 | `getBatch(userId, agentBatchId)` | `GET /v1/batches/{id}` | — | 200, payload bagian 5 |
 | `execute(userId, agentBatchId, planVersion, decisions)` | `POST /v1/batches/{id}/execute` | `{"plan_version": n, "decisions": [...]}` | 202 `{"status": "executing"}` |
 | `cancel(userId, agentBatchId)` | `POST /v1/batches/{id}/cancel` | — | 202 `{"status": "cancelled"}` |
-| *(baru)* status Gmail | `GET /v1/auth/status` | — | 200 `{"status": "connected\|not_connected\|expired"}` |
+| *(baru)* status Gmail | `GET /v1/auth/status` | — | 200 `{"status": "connected\|not_connected\|expired", "email"?: "alamat"}` |
 | `startGmailLogin(userId, loginHint?)` | `POST /v1/auth/login` | opsional `{"login_hint": "email"}` | 200 `{"auth_url": "https://accounts.google.com/…"}` |
 | `disconnectGmail(userId)` | `POST /v1/auth/logout` | — | 200 `{"status": "not_connected"}` |
 
@@ -242,7 +242,11 @@ isi email, alamat email, atau token.
 - Laravel membuka `auth_url` di browser, lalu memanggil `GET /v1/auth/status` setiap 2 detik
   (`wire:poll`) sampai `connected`.
 - `expired`: refresh token dicabut atau kedaluwarsa; pengguna login ulang.
-- Token Gmail tidak pernah keluar dari agen. Respons status hanya berisi `status`.
+- Token Gmail tidak pernah keluar dari agen. Respons status berisi `status`, ditambah `email` (alamat
+  akun Gmail yang terhubung) hanya bila `connected` dan alamatnya diketahui. Agen mengambil alamat itu
+  sekali dari `users.getProfile` setelah login dan menyimpannya di keyring di samping token; login
+  ulang menghapus alamat lama. Laravel menyimpannya di `batches.gmail_account` saat batch dimulai,
+  hanya untuk `authuser` di tautan "Buka di Gmail" pada laporan, dan membuang nilai yang bukan email.
 - `login_hint` (opsional, maks. 254 karakter, harus berbentuk email): Laravel mengirim email akun
   AGIM agar Google langsung memilih akun itu. Hanya petunjuk; pengguna tetap bisa memilih akun
   lain. POST tanpa body tetap diterima.

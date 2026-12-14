@@ -60,6 +60,9 @@ LOGIN_TIMEOUT_S = 300
 LOGIN_POLL_INTERVAL_S = 0.1
 AUTH_STATUS_REFRESH_TIMEOUT_S = 5
 LOGIN_TOKEN_TIMEOUT_S = 10
+PROFILE_TIMEOUT_S = 5
+PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
+_EMAIL_PATTERN = re.compile(r"[^@\s]{1,64}@[^@\s]{1,189}")
 _USER_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 log = logging.getLogger("auth")
@@ -136,10 +139,62 @@ def _save(creds: Credentials, user_id: str = DEFAULT_USER_ID) -> None:
 
 
 def _delete(user_id: str = DEFAULT_USER_ID) -> None:
+    for username in (keyring_username(user_id), _email_username(user_id)):
+        try:
+            keyring.delete_password(KEYRING_SERVICE, username)
+        except keyring.errors.PasswordDeleteError:
+            pass
+
+
+# ---------- alamat Gmail yang terhubung ----------
+# Disimpan di keyring di samping token, hanya untuk tautan "Buka di Gmail" (authuser) di Laravel.
+# Tidak pernah ditulis ke log.
+
+def _email_username(user_id: str) -> str:
+    return f"{keyring_username(user_id)}:email"
+
+
+def _fetch_email(creds: Credentials) -> str | None:
     try:
-        keyring.delete_password(KEYRING_SERVICE, keyring_username(user_id))
-    except keyring.errors.PasswordDeleteError:
-        pass
+        response = requests.get(
+            PROFILE_URL,
+            headers={"Authorization": f"Bearer {creds.token}"},
+            timeout=PROFILE_TIMEOUT_S,
+        )
+    except requests.RequestException:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        email = response.json().get("emailAddress")
+    except ValueError:
+        return None
+    return email if isinstance(email, str) and _EMAIL_PATTERN.fullmatch(email) else None
+
+
+def _remember_email(creds: Credentials, user_id: str) -> str | None:
+    email = _fetch_email(creds)
+    if email is not None:
+        keyring.set_password(KEYRING_SERVICE, _email_username(user_id), email)
+    return email
+
+
+def connected_email(user_id: str) -> str | None:
+    """Alamat akun Gmail yang terhubung, atau None bila belum diketahui.
+
+    Login lama (sebelum alamat disimpan) diisi sekali dari users.getProfile. Kegagalan apa pun
+    hanya membuat alamat kosong; status Gmail tidak ikut gagal.
+    """
+    try:
+        stored = keyring.get_password(KEYRING_SERVICE, _email_username(user_id))
+        if stored:
+            return stored
+        creds = _load(user_id)
+        if creds is None or not creds.valid:
+            return None
+        return _remember_email(creds, user_id)
+    except keyring.errors.KeyringError:
+        return None
 
 
 # ---------- alur OAuth ----------
@@ -286,6 +341,20 @@ def _complete_login(user_id: str, pending: _PendingLogin) -> None:
                 and not pending.cancelled.is_set()
             ):
                 _save(creds, user_id)
+                # Akun bisa berbeda dari login sebelumnya: alamat lama tidak boleh tertinggal.
+                try:
+                    keyring.delete_password(KEYRING_SERVICE, _email_username(user_id))
+                except keyring.errors.PasswordDeleteError:
+                    pass
+                saved = True
+            else:
+                saved = False
+        if saved:
+            # Di luar kunci: memanggil Google tidak boleh menahan login/logout lain.
+            try:
+                _remember_email(creds, user_id)
+            except keyring.errors.KeyringError:
+                pass
     except Exception as exc:
         if not pending.cancelled.is_set():
             log.warning("Login OAuth latar belakang gagal (%s).", type(exc).__name__)

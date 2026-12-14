@@ -29,7 +29,7 @@
     @endif
 
     @if ($status === 'expired')
-        <p class="mt-2 text-sm text-amber-900">Izin Gmail sudah kedaluwarsa atau dicabut. Hubungkan ulang untuk melanjutkan.</p>
+        <p class="mt-2 text-sm text-amber-900">Izin Gmail sudah kedaluwarsa atau dicabut. Selama masa uji, izin berakhir sekitar 7 hari sekali. Hubungkan ulang untuk melanjutkan.</p>
     @endif
 
     @if ($waiting)
@@ -37,6 +37,7 @@
             <p>Selesaikan login di halaman Google, lalu kembali ke sini. Status diperbarui otomatis.</p>
             @if ($authUrl)
                 <a href="{{ $authUrl }}" target="_blank" rel="noopener noreferrer"
+                   @if ($this->isDesktop()) wire:click.prevent="openLogin" @endif
                    class="mt-3 inline-flex min-h-10 items-center rounded-md bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-500 {{ $focus }}">
                     Buka halaman login Google<span class="sr-only"> (tab baru)</span>
                 </a>

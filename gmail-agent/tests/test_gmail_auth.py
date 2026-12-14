@@ -165,11 +165,13 @@ def test_logout_pengguna_tidak_menghapus_token_pengguna_lain(monkeypatch):
     monkeypatch.setattr(
         auth.keyring, "get_password", lambda service, username: keyring.get(username)
     )
-    monkeypatch.setattr(
-        auth.keyring,
-        "delete_password",
-        lambda service, username: keyring.pop(username),
-    )
+    def delete_password(service, username):
+        # Seperti keyring asli: entri yang tidak ada melempar PasswordDeleteError.
+        if username not in keyring:
+            raise auth.keyring.errors.PasswordDeleteError(username)
+        del keyring[username]
+
+    monkeypatch.setattr(auth.keyring, "delete_password", delete_password)
     monkeypatch.setattr(
         auth.Credentials,
         "from_authorized_user_info",

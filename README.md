@@ -8,6 +8,15 @@ Aplikasi tidak pernah mengirim atau menghapus permanen email.
 Proyek kelompok mata kuliah Pemrograman Berbasis Kerangka Kerja (PBKK), Departemen Teknik
 Informatika, Institut Teknologi Sepuluh Nopember.
 
+## Unduh AGIM untuk Windows (64-bit)
+
+**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-Setup.exe)** ?
+
+Setelah mengunduh file `.exe`, klik dua kali untuk memulai instalasi, lalu buka AGIM.
+Jika muncul **Mode demo**, aplikasi memakai data contoh. Menjalankan Ollama saja
+tidak menghubungkan AGIM ke Gmail. Untuk menjalankan agen secara terpisah, ikuti
+[panduan menjalankan AGIM dengan agen](./docs/menjalankan-dengan-agen.md).
+
 ## Fitur utama
 
 - **Persetujuan manusia:** item yang tidak diputuskan tidak dijalankan (default-deny); aksi Sampah
@@ -27,13 +36,14 @@ Laravel (root repo)                                  Agen Python (gmail-agent/)
 ├─ Obrolan ─► LLM (Senopati, cadangan Ollama)        ├─ Klien Gmail (mock / OAuth)
 ├─ API /api/chat-ai (Sanctum, SSE)                   ├─ Workflow LangGraph
 ├─ /batch ─► AgentClient ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ► │  scan → classify → draft → review → execute
-│            (driver fake; driver http belum ada)    └─ Evaluasi klasifikasi (eval/)
+│            (driver fake atau http)                └─ Evaluasi klasifikasi (eval/)
 ├─ Queue worker + scheduler
 └─ SQLite (pengguna, obrolan, batch, log tool)
 ```
 
-Garis putus-putus menandakan koneksi yang belum tersedia saat runtime: halaman `/batch` saat ini
-memakai agen tiruan. Status lengkap per komponen ada di [`docs/status-proyek.md`](./docs/status-proyek.md).
+Secara bawaan, `AGENT_DRIVER=fake` menjalankan simulasi batch. Dengan `AGENT_DRIVER=http`,
+Laravel menghubungi agen FastAPI melalui `AGENT_URL` atau memakai agen bawaan aplikasi desktop
+jika URL kosong dan berkas agen tersedia.
 
 | Lapisan | Teknologi |
 |---|---|
@@ -81,6 +91,16 @@ tanpa jaringan karena LLM dan Gmail di-mock.
 
 ## Packaging desktop
 
+Untuk membuat installer dengan agen Gmail, atur `AGENT_DRIVER=http` dan kosongkan
+`AGENT_URL` di `.env` sebelum build. Dari folder `gmail-agent/`, aktifkan lingkungan
+virtual Python yang sudah berisi dependensi agen, lalu jalankan `.\build_agent.ps1`.
+Skrip ini membuat ulang folder `agent-dist/` dan menyalin `credentials.json` OAuth
+tipe **Desktop app** ke samping `agim-agent.exe`. Gunakan konfigurasi OAuth khusus
+distribusi dan periksa isi bundel sebelum membagikannya.
+
+Untuk installer demo, pertahankan `AGENT_DRIVER=fake` dan lewati build agen.
+Jalankan perintah berikut dari root repo untuk membuat installer Windows.
+
 ```powershell
 npm run build
 php artisan native:build win x64        # hasil: nativephp/electron/dist/
@@ -117,7 +137,7 @@ docs/                          Dokumentasi teknis
 
 | Nama | NRP | Peran dan kontribusi |
 |---|---|---|
-| Ja'far Balyan Al Karim | 5025241040 | _(isi)_ |
-| Hanif Aqil Janardana | 5025241111 | _(isi)_ |
-| Dafa Kumara Sahasika | 5025241112 | _(isi)_ |
-| Royan Habibi Alfatih | 5025241115 | _(isi)_ |
+| Ja'far Balyan Al Karim | 5025241040 | Mengintegrasikan agen Gmail ke aplikasi desktop, mengatur batas waktu tiap penyedia AI, menulis panduan packaging Windows, menyesuaikan konfigurasi jendela NativePHP, serta merapikan README dan dokumentasi API, skema data, dan cara menjalankan agen. |
+| Hanif Aqil Janardana | 5025241111 | Membangun server FastAPI, BatchManager, endpoint batch, registri SQLite, dan login Gmail non-blocking beserta tesnya. Menyiapkan kerangka awal Laravel Breeze. |
+| Dafa Kumara Sahasika | 5025241112 | Menghubungkan autentikasi Gmail ke Laravel, membuat HttpAgentClient dan FakeAgentClient, serta memindahkan sinkronisasi dan eksekusi batch ke queue. Menambahkan validasi versi rencana, penanganan retry, dan tes HTTP serta queue. |
+| Royan Habibi Alfatih | 5025241115 | Membangun UI Livewire untuk chat, batch, review, dan Pengaturan. Mengerjakan workflow LangGraph, redaksi PII, dan evaluasi klasifikasi. Menambahkan kontrol aksi per email, pencabutan koneksi Gmail, pengaturan Senopati dan Ollama, serta uji awal build NativePHP. |

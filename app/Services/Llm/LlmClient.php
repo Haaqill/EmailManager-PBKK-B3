@@ -128,9 +128,12 @@ class LlmClient
      */
     public function timeLimitSeconds(): int
     {
-        $timeout = max(1, (int) ($this->config['timeout'] ?? 60));
+        $total = 0;
+        foreach ($this->providers() as $provider) {
+            $total += $this->timeoutFor($provider);
+        }
 
-        return max(1, count($this->providers())) * $timeout + self::TIME_LIMIT_MARGIN_SECONDS;
+        return max(1, $total) + self::TIME_LIMIT_MARGIN_SECONDS;
     }
 
     /**
@@ -151,6 +154,14 @@ class LlmClient
     private function providers(): array
     {
         return array_map('strval', $this->config['providers'] ?? []);
+    }
+
+    /** Batas tunggu per provider; bila tidak diisi, memakai services.llm.timeout. */
+    private function timeoutFor(string $provider): int
+    {
+        $own = (int) ($this->config[$provider]['timeout'] ?? 0);
+
+        return max(1, $own > 0 ? $own : (int) ($this->config['timeout'] ?? 60));
     }
 
     private function configModel(string $provider): string
@@ -177,7 +188,7 @@ class LlmClient
         $url = $baseUrl . '/chat/completions';
         $apiKey = (string) ($settings['api_key'] ?? '');
 
-        $request = $this->http->acceptJson()->timeout((int) ($this->config['timeout'] ?? 60));
+        $request = $this->http->acceptJson()->timeout($this->timeoutFor($provider));
         if ($apiKey !== '') {
             $request = $request->withToken($apiKey);
         }
@@ -207,7 +218,7 @@ class LlmClient
         }
 
         if (! $response->successful()) {
-            $this->warn($provider, 'http_error', $response->status(), $url);
+            $this->warn($provider, 'http_error', $response->status(), $url, $this->errorSnippet($response));
 
             return null;
         }
@@ -215,13 +226,25 @@ class LlmClient
         return $response;
     }
 
-    private function warn(string $provider, string $reason, ?int $status = null, ?string $url = null): void
+    /** Pesan galat dari provider (bukan prompt, bukan kunci), dipotong pendek untuk log. */
+    private function errorSnippet(Response $response): ?string
+    {
+        $message = $response->json('error.message') ?? $response->json('error') ?? $response->json('detail') ?? $response->body();
+        $message = is_string($message) ? $message : json_encode($message);
+
+        return mb_substr(trim((string) $message), 0, 200) ?: null;
+    }
+
+    private function warn(string $provider, string $reason, ?int $status = null, ?string $url = null, ?string $detail = null): void
     {
         Log::warning('Provider LLM gagal, mencoba provider berikutnya', [
             'provider' => $provider,
             'host' => $url !== null ? parse_url($url, PHP_URL_HOST) : null,
+            'path' => $url !== null ? parse_url($url, PHP_URL_PATH) : null,
+            'model' => $this->configModel($provider),
             'reason' => $reason,
             'status' => $status,
+            'detail' => $detail,
         ]);
     }
 }

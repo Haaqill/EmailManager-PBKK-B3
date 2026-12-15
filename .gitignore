@@ -38,3 +38,5 @@ token*.json
 
 # Hasil build NativePHP (installer dan aplikasi terekstrak)
 /nativephp/electron/dist
+
+/agent-dist

@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Agent\AgentLauncher;
 use Native\Desktop\Facades\Window;
 use Native\Desktop\Contracts\ProvidesPhpIni;
 
@@ -17,6 +18,9 @@ class NativeAppServiceProvider implements ProvidesPhpIni
             ->title('AGIM - Agentic Gmail Inbox Manager')
             ->width(1280)
             ->height(850);
+
+        // Agen Python (Gmail) ikut menyala bersama aplikasi.
+        app(AgentLauncher::class)->start();
     }
 
     /**

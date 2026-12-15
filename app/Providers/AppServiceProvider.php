@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Agent\AgentClient;
 use App\Services\Agent\FakeAgentClient;
 use App\Services\Agent\HttpAgentClient;
+use App\Services\Agent\AgentLauncher;
 use App\Services\Llm\LlmClient;
 use App\Services\Llm\LlmHealth;
 use App\Services\Llm\LlmSettings;
@@ -47,15 +48,27 @@ class AppServiceProvider extends ServiceProvider
 
             return match ($driver) {
                 'fake' => $app->make(FakeAgentClient::class),
-                'http' => new HttpAgentClient(
-                    $app->make(HttpFactory::class),
-                    (string) config('agent.url'),
-                    (string) config('agent.token'),
-                    (int) config('agent.timeout', 10),
-                ),
+                'http' => $this->httpAgent($app),
                 default => throw new LogicException('Driver agen tidak dikenal. Pilihan: fake, http.'),
             };
         });
+    }
+
+    /**
+     * AGENT_URL/AGENT_TOKEN dari .env bila diisi (dev); bila kosong dan agen dibundel,
+     * pakai agen yang dijalankan AgentLauncher.
+     */
+    private function httpAgent($app): HttpAgentClient
+    {
+        $launcher = $app->make(AgentLauncher::class);
+        $bundled = $launcher->enabled();
+
+        return new HttpAgentClient(
+            $app->make(HttpFactory::class),
+            $bundled ? $launcher->url() : (string) config('agent.url'),
+            $bundled ? $launcher->token() : (string) config('agent.token'),
+            (int) config('agent.timeout', 10),
+        );
     }
 
     /**

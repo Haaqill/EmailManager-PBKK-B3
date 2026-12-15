@@ -30,6 +30,7 @@ from typing import Literal
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 from wsgiref import simple_server, util
 
+import os
 import keyring
 import keyring.errors
 import requests
@@ -39,7 +40,12 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-CLIENT_SECRET_FILE = Path(__file__).resolve().parents[2] / "credentials.json"
+# GMAIL_CREDENTIALS_FILE dipakai agen yang dibundel (PyInstaller); default tetap folder proyek.
+CLIENT_SECRET_FILE = (
+    Path(os.environ["GMAIL_CREDENTIALS_FILE"])
+    if os.environ.get("GMAIL_CREDENTIALS_FILE")
+    else Path(__file__).resolve().parents[2] / "credentials.json"
+)
 # InstalledAppFlow chooses a free loopback port at runtime. The exact URI sent
 # in the authorization request is therefore http://localhost:<free-port>/.
 OAUTH_REDIRECT_HOST = "localhost"

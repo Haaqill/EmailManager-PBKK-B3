@@ -44,11 +44,14 @@ return [
             'base_url' => env('LLM_OLLAMA_URL', 'http://127.0.0.1:11434/v1'),
             'model' => env('LLM_OLLAMA_MODEL', 'qwen3:4b'),
             'api_key' => '',
+            // Model lokal butuh waktu memuat model dan membaca prompt di CPU.
+            'timeout' => (int) env('LLM_OLLAMA_TIMEOUT', 180),
         ],
         'senopati' => [
             'base_url' => env('LLM_SENOPATI_URL'),
             'model' => env('LLM_SENOPATI_MODEL'),
             'api_key' => env('LLM_SENOPATI_KEY'),
+            'timeout' => (int) env('LLM_SENOPATI_TIMEOUT', 30),
         ],
         'timeout' => (int) env('LLM_TIMEOUT', 60),
         'max_tokens' => (int) env('LLM_MAX_TOKENS', 1024),

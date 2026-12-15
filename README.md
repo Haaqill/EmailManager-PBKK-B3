@@ -10,7 +10,7 @@ Informatika, Institut Teknologi Sepuluh Nopember.
 
 ## Unduh AGIM untuk Windows (64-bit)
 
-**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-Setup.exe)** ?
+**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-Setup.exe)**
 
 Setelah mengunduh file `.exe`, klik dua kali untuk memulai instalasi, lalu buka AGIM.
 Jika muncul **Mode demo**, aplikasi memakai data contoh. Menjalankan Ollama saja

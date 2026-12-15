@@ -350,9 +350,18 @@ Akun seeder: `demo@inbox-manager.test` / `password`.
 
 ## Anggota kelompok
 
+<<<<<<< Updated upstream
 | Nama | NRP |
 |---|---|
 | Ja'far Balyan Al Karim | 5025241040 |
 | Hanif Aqil Janardana | 5025241111 |
 | Dafa Kumara Sahasika | 5025241112 |
 | Royan Habibi Alfatih | 5025241115 |
+=======
+| Nama | NRP | Peran dan kontribusi |
+|---|---|---|
+| Ja'far Balyan Al Karim | 5025241040 | Menyiapkan package installer dan laporan pengerjaan |
+| Hanif Aqil Janardana | 5025241111 | Mengerjakan bagian agent-server |
+| Dafa Kumara Sahasika | 5025241112 | Integrasi autentikasi Gmail, implementasi queue, dan pengmbangan HTTP Agent Driver |
+| Royan Habibi Alfatih | 5025241115 | _(isi)_ |
+>>>>>>> Stashed changes

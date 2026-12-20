@@ -6,12 +6,22 @@
     [x-cloak] {
         display: none !important;
     }
+
+    /* Aplikasi desktop: teks antarmuka tidak ikut ter-blok; hanya bubble percakapan
+       (.chat-markdown dan kelas select-text) dan kolom isian yang bisa diblok. */
+    body {
+        @apply select-none;
+    }
+    input,
+    textarea {
+        @apply select-text;
+    }
 }
 
 @layer components {
     /* Jawaban model hasil Str::markdown (HTML mentah sudah dibuang). */
     .chat-markdown {
-        @apply break-words text-sm leading-relaxed text-slate-800;
+        @apply select-text break-words text-sm leading-relaxed text-slate-800;
     }
     .chat-markdown > * + * {
         @apply mt-2;

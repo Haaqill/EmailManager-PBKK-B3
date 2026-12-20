@@ -85,6 +85,12 @@ def test_konfigurasi_salah_ditolak(env, values, pesan):
         load_config()
 
 
+def test_provider_tidak_lengkap_dilewati_bila_ada_cadangan(env):
+    # Senopati tanpa kunci/URL tidak boleh mematikan Ollama.
+    env(LLM_PROVIDERS="senopati,ollama", LLM_OLLAMA_MODEL="model-lokal")
+    assert [p.name for p in load_config().providers] == ["ollama"]
+
+
 def test_tanpa_llm_providers_tetap_satu_endpoint(env):
     env(LLM_BASE_URL="https://kampus.example/v1", LLM_API_KEY="k", LLM_MODEL="m")
     cfg = load_config()

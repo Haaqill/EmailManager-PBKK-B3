@@ -92,6 +92,9 @@ class Batch extends Model
             'operation_unconfirmed' => 'Perintah belum dikonfirmasi oleh agen. Silakan coba lagi.',
             'operation_expired' => 'Waktu untuk mengirim perintah habis. Silakan coba lagi.',
             'operation_outcome_unknown' => 'Hasil pengiriman belum diketahui. Status batch sedang diperiksa.',
+            'llm_unavailable' => 'Model AI tidak tersedia. Periksa Senopati atau Ollama di Pengaturan, lalu coba lagi.',
+            'gmail_unavailable' => 'Sesi Gmail tidak bisa dipakai. Putuskan lalu hubungkan ulang Gmail di Pengaturan.',
+            'unauthorized' => 'Agen menolak token aplikasi. Tutup lalu buka ulang AGIM.',
             default => 'Agen sedang tidak bisa dihubungi. Silakan coba lagi.',
         }];
     }

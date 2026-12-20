@@ -58,6 +58,9 @@
             <span wire:loading.remove wire:target="check">Periksa koneksi</span>
             <span wire:loading wire:target="check" class="hidden">Memeriksa…</span>
         </button>
+        @if ($checkedAt !== null && $results !== [])
+            <span class="mt-4 ml-3 text-xs text-slate-500">Diperiksa pukul {{ $checkedAt }}</span>
+        @endif
     @endif
 
     {{-- Unduhan model Ollama cadangan: hanya ditawarkan bila Ollama terdeteksi dan model belum ada. --}}

@@ -224,7 +224,7 @@ class BatchQueueTest extends TestCase
         $this->assertSame(BatchStatus::Queued, $batch->fresh()->status);
         $this->assertSame([
             'code' => 'gmail_unavailable',
-            'message' => 'Agen sedang tidak bisa dihubungi. Silakan coba lagi.',
+            'message' => 'Sesi Gmail tidak bisa dipakai. Putuskan lalu hubungkan ulang Gmail di Pengaturan.',
         ], $batch->fresh()->agent_error);
 
         $this->travel(8)->seconds();

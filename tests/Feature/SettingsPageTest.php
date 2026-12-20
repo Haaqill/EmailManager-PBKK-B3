@@ -289,6 +289,30 @@ class SettingsPageTest extends TestCase
             && $request->method() === 'GET');
     }
 
+    public function test_hasil_periksa_koneksi_bertahan_saat_halaman_dibuka_ulang(): void
+    {
+        Http::fake(['*' => Http::response(['data' => []], 200)]);
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(LlmStatus::class)->call('check');
+
+        Livewire::test(LlmStatus::class)
+            ->assertSet('results.senopati.reason', 'ok')
+            ->assertSet('results.ollama.reason', 'ok')
+            ->assertDontSee('Belum diperiksa')
+            ->assertSee('Diperiksa pukul');
+    }
+
+    public function test_hasil_periksa_koneksi_tidak_dibagi_antar_pengguna(): void
+    {
+        Http::fake(['*' => Http::response(['data' => []], 200)]);
+        $this->actingAs(User::factory()->create());
+        Livewire::test(LlmStatus::class)->call('check');
+
+        $this->actingAs(User::factory()->create());
+        Livewire::test(LlmStatus::class)->assertSet('results', [])->assertSee('Belum diperiksa');
+    }
+
     public function test_ollama_diperiksa_tanpa_kunci(): void
     {
         Http::fake(['*' => Http::response(['data' => []], 200)]);

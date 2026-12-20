@@ -6,6 +6,7 @@ Dua pintu masuk:
   karena LLM_API_STYLE dan LLM_TOOL_MODE justru ditentukan dari hasil smoke test.
 """
 from __future__ import annotations
+import logging
 import math
 import os
 import re
@@ -143,7 +144,20 @@ def _providers(tool_mode: ToolMode) -> tuple[ProviderConfig, ...]:
     if unknown:
         raise ConfigError(f"LLM_PROVIDERS memuat nama tidak dikenal: {', '.join(unknown)}. "
                           f"Pilihan: {', '.join(PROVIDER_NAMES)}")
-    return tuple(_provider(n, tool_mode) for n in dict.fromkeys(names))
+    valid: list[ProviderConfig] = []
+    skipped: list[tuple[str, ConfigError]] = []
+    for name in dict.fromkeys(names):
+        try:
+            valid.append(_provider(name, tool_mode))
+        except ConfigError as exc:
+            skipped.append((name, exc))
+    if not valid and skipped:
+        raise skipped[0][1]
+    # Provider yang belum lengkap (mis. Senopati tanpa kunci) dilewati selama masih ada provider
+    # lain, supaya Ollama tetap menjadi cadangan alih-alih seluruh rantai gagal.
+    for name, exc in skipped:
+        logging.getLogger("gmail_agent.config").warning("Provider %s dilewati: %s", name, exc)
+    return tuple(valid)
 
 
 def load_config() -> Config:

@@ -7,6 +7,7 @@ use App\Services\Llm\LlmHealth;
 use App\Services\Llm\LlmSettings;
 use App\Services\Llm\OllamaModels;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
@@ -23,6 +24,9 @@ class LlmStatus extends Component
 
     public const RATE_WINDOW_SECONDS = 60;
 
+    /** Hasil periksa koneksi disimpan per pengguna agar tidak hilang saat pindah halaman. */
+    public const RESULT_TTL_MINUTES = 30;
+
     /** @var array<string, array{reachable: bool, reason: string, status: ?int}> */
     public array $results = [];
 
@@ -32,9 +36,22 @@ class LlmStatus extends Component
     /** Isian formulir; dikosongkan segera setelah disimpan. */
     public string $senopatiKey = '';
 
+    /** Waktu pemeriksaan terakhir (jam:menit), untuk hasil yang dimuat dari cache. */
+    public ?string $checkedAt = null;
+
     public ?string $errorMessage = null;
 
     public ?string $notice = null;
+
+    public function mount(): void
+    {
+        $saved = Cache::get($this->resultKey());
+        if (is_array($saved) && is_array($saved['results'] ?? null)) {
+            $this->results = $saved['results'];
+            $this->ollama = is_array($saved['ollama'] ?? null) ? $saved['ollama'] : null;
+            $this->checkedAt = is_string($saved['checked_at'] ?? null) ? $saved['checked_at'] : null;
+        }
+    }
 
     public function check(LlmHealth $health, OllamaModels $ollama): void
     {
@@ -48,6 +65,12 @@ class LlmStatus extends Component
             $this->results[$row['provider']] = $health->check($row['provider']);
         }
         $this->ollama = $ollama->status();
+        $this->checkedAt = now()->format('H:i');
+        Cache::put($this->resultKey(), [
+            'results' => $this->results,
+            'ollama' => $this->ollama,
+            'checked_at' => $this->checkedAt,
+        ], now()->addMinutes(self::RESULT_TTL_MINUTES));
     }
 
     public function saveKey(LlmSettings $settings): void
@@ -66,7 +89,7 @@ class LlmStatus extends Component
 
         $settings->setSenopatiKey($key);
         $this->resetErrorBag('senopatiKey');
-        $this->results = [];
+        $this->clearResults();
         $this->notice = 'Kunci Senopati disimpan. Tekan "Periksa koneksi" untuk mengujinya.';
     }
 
@@ -77,7 +100,7 @@ class LlmStatus extends Component
         }
 
         $settings->forgetSenopatiKey();
-        $this->results = [];
+        $this->clearResults();
         $this->notice = 'Kunci Senopati dari Pengaturan dihapus.';
     }
 
@@ -110,6 +133,19 @@ class LlmStatus extends Component
             'ollamaModel' => $ollama->model(),
             'pull' => $ollama->progress(),
         ]);
+    }
+
+    /** Kunci berubah, jadi hasil lama tidak berlaku lagi. */
+    private function clearResults(): void
+    {
+        $this->results = [];
+        $this->checkedAt = null;
+        Cache::forget($this->resultKey());
+    }
+
+    private function resultKey(): string
+    {
+        return 'llm-health-result:' . (int) auth()->id();
     }
 
     private function hit(string $name): bool

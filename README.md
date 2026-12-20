@@ -10,7 +10,7 @@ Informatika, Institut Teknologi Sepuluh Nopember.
 
 ## Unduh AGIM untuk Windows (64-bit)
 
-**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-Setup.exe)**
+**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-setup.exe)**
 
 Setelah mengunduh file `.exe`, klik dua kali untuk memulai instalasi, lalu buka AGIM.
 Jika muncul **Mode demo**, aplikasi memakai data contoh. Menjalankan Ollama saja
@@ -91,20 +91,44 @@ tanpa jaringan karena LLM dan Gmail di-mock.
 
 ## Packaging desktop
 
-Untuk membuat installer dengan agen Gmail, atur `AGENT_DRIVER=http` dan kosongkan
-`AGENT_URL` di `.env` sebelum build. Dari folder `gmail-agent/`, aktifkan lingkungan
-virtual Python yang sudah berisi dependensi agen, lalu jalankan `.\build_agent.ps1`.
-Skrip ini membuat ulang folder `agent-dist/` dan menyalin `credentials.json` OAuth
-tipe **Desktop app** ke samping `agim-agent.exe`. Gunakan konfigurasi OAuth khusus
-distribusi dan periksa isi bundel sebelum membagikannya.
+Installer Windows dibuat dengan NativePHP dan hanya dapat dibuat di Windows. Ada dua jenis:
 
-Untuk installer demo, pertahankan `AGENT_DRIVER=fake` dan lewati build agen.
-Jalankan perintah berikut dari root repo untuk membuat installer Windows.
+- **Installer lengkap** (dengan agen Gmail): `AGENT_DRIVER=http`, `AGENT_URL` dan `AGENT_TOKEN`
+  dikosongkan. Token dibuat otomatis oleh aplikasi saat pertama dijalankan.
+- **Installer demo**: `AGENT_DRIVER=fake`; lewati langkah 3 dan 4 di bawah.
+
+Prasyarat tambahan untuk installer lengkap: Python (3.13 dipakai tim; 3.12 sudah dicoba dan
+dependensinya terpasang) dan `credentials.json` OAuth bertipe **Desktop app** di `gmail-agent/`
+(lihat [`gmail-agent/README.md`](./gmail-agent/README.md)). Gunakan konfigurasi OAuth khusus
+distribusi dan daftarkan akun penguji sebagai *Test user*.
 
 ```powershell
+# 1. Dependensi dan .env (isi AGENT_DRIVER=http, AGENT_URL= dan AGENT_TOKEN= kosong)
+composer install
+Copy-Item .env.example .env
+php artisan key:generate
+npm install
+
+# 2. Taruh credentials.json di gmail-agent/ (installer lengkap)
+
+# 3. Bangun agen Python (installer lengkap)
+cd gmail-agent
+py -3.13 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest
+.\build_agent.ps1          # hasil: ..\agent-dist\agim-agent\agim-agent.exe
+deactivate
+cd ..
+
+# 4. Bangun installer
+php artisan native:install --no-interaction
 npm run build
-php artisan native:build win x64        # hasil: nativephp/electron/dist/
+php artisan native:build win x64        # hasil: nativephp/electron/dist/AGIM-1.0.0-setup.exe
 ```
+
+Nama berkas hasil build harus sama persis dengan tautan unduhan di atas (huruf besar-kecil
+diperhatikan) saat dilampirkan ke GitHub Release.
 
 Panduan lengkap, daftar pemeriksaan sebelum rilis, dan pemecahan masalah ada di
 [`docs/packaging.md`](./docs/packaging.md).

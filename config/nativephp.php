@@ -106,7 +106,8 @@ return [
         'node_modules',
         '*/tests',
         // Agen Python berisi credentials.json, gmail-agent/.env (kunci LLM), dan .venv.
-        // Belum dibundel; cara menjalankan agen dari aplikasi desktop belum diputuskan.
+        // Hanya folder sumbernya yang dikecualikan. Hasil build agen (agent-dist/) tidak
+        // dikecualikan, jadi ikut terbundel dan dijalankan oleh AgentLauncher.
         'gmail-agent',
         'body.json',
         'docs',

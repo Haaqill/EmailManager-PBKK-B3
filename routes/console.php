@@ -34,6 +34,7 @@ Schedule::command('batches:prune-review-data')->hourly();
 Schedule::command('model:prune', ['--model' => [ChatSession::class]])->daily();
 
 DevCommands::artisan('queue:work --sleep=1 --timeout=' . Batch::WORKER_TIMEOUT . ' --tries=1', 'queue');
+DevCommands::artisan('queue:work --queue=chat --sleep=1 --timeout=300 --tries=1', 'chat');
 DevCommands::artisan('schedule:work', 'scheduler');
 
 // Server agen Python ikut dijalankan bila Laravel memakai driver http dan venv sudah dibuat.

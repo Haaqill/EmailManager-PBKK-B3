@@ -197,6 +197,14 @@ return [
             'timeout' => 60,
             'sleep' => 3,
         ],
+        // Jawaban obrolan (GenerateChatReply) menunggu LLM sampai beberapa menit; pekerja sendiri
+        // supaya proses email di antrean default tidak ikut tertahan.
+        'chat' => [
+            'queues' => ['chat'],
+            'memory_limit' => 128,
+            'timeout' => 300,
+            'sleep' => 1,
+        ],
     ],
 
     /**

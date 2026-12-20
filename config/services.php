@@ -46,6 +46,8 @@ return [
             'api_key' => '',
             // Model lokal butuh waktu memuat model dan membaca prompt di CPU.
             'timeout' => (int) env('LLM_OLLAMA_TIMEOUT', 180),
+            // Matikan mode "berpikir" Qwen3 agar jawaban jauh lebih cepat; isi false untuk mengaktifkannya.
+            'no_think' => (bool) env('LLM_OLLAMA_NO_THINK', true),
         ],
         'senopati' => [
             'base_url' => env('LLM_SENOPATI_URL'),

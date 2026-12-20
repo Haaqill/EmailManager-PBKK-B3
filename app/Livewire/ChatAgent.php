@@ -3,13 +3,11 @@
 namespace App\Livewire;
 
 use App\Http\Requests\ChatAiRequest;
+use App\Jobs\GenerateChatReply;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
 use App\Services\ChatAi\ChatConversation;
-use App\Services\ChatAi\ChatTools;
-use App\Services\Llm\LlmClient;
-use App\Services\Llm\LlmResult;
-use App\Services\Llm\LlmUnavailableException;
+use App\Services\ChatAi\ChatRun;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -19,9 +17,12 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Chat dengan LLM lewat wire:stream. Pemanggilan LLM (termasuk fallback
- * Senopati -> Ollama) ada di LlmClient; penyimpanan pesan dan metadata
- * (model/token/latensi) di ChatConversation, jalur yang sama dengan /api/chat-ai.
+ * Chat dengan LLM. Jawaban dibuat oleh job GenerateChatReply di antrean (pemanggilan LLM,
+ * termasuk fallback Senopati -> Ollama, ada di LlmClient); komponen ini hanya menyimpan pesan
+ * user, mengirim job, lalu membaca kemajuannya lewat wire:poll. Request web tidak menunggu LLM,
+ * jadi pengguna tetap bisa pindah halaman atau obrolan selama jawaban dibuat.
+ * Penyimpanan pesan dan metadata (model/token/latensi) ada di ChatConversation, jalur yang sama
+ * dengan /api/chat-ai.
  *
  * Model boleh memanggil satu tool, start_email_batch (lihat ChatTools). Batch yang dimulai
  * tampil sebagai kartu BatchRun di bawah pesan balasannya; persetujuan hanya lewat kartu.
@@ -38,13 +39,14 @@ class ChatAgent extends Component
 
     public const RATE_WINDOW_SECONDS = 60;
 
-    /** Nama provider LLM untuk status kegiatan di UI. */
-    private const PROVIDER_NAMES = ['senopati' => 'Senopati', 'ollama' => 'Ollama (lokal)'];
-
-    public const ERROR_UNAVAILABLE = 'Layanan AI sedang tidak tersedia. Pesan Anda sudah tersimpan; silakan coba lagi.';
+    public const ERROR_UNAVAILABLE = ChatRun::ERROR_UNAVAILABLE;
 
     #[Locked]
     public ?int $sessionId = null;
+
+    /** Dipakai tick() untuk mengenali saat jawaban baru selesai dibuat. */
+    #[Locked]
+    public bool $wasGenerating = false;
 
     public string $prompt = '';
 
@@ -56,9 +58,11 @@ class ChatAgent extends Component
             $this->authorize('view', ChatSession::query()->findOrFail($sessionId));
             $this->sessionId = $sessionId;
         }
+
+        $this->wasGenerating = $this->isGenerating();
     }
 
-    public function sendMessage(LlmClient $llm, ChatConversation $conversation): void
+    public function sendMessage(ChatConversation $conversation): void
     {
         $session = $this->authorizedSession();
 
@@ -68,6 +72,12 @@ class ChatAgent extends Component
             ['prompt' => $request->rules()['prompt']],
             Arr::only($request->messages(), ['prompt.required', 'prompt.string', 'prompt.max']),
         );
+
+        if ($this->isGenerating()) {
+            $this->addError('prompt', 'Tunggu jawaban yang sedang dibuat selesai dulu.');
+
+            return;
+        }
 
         if (! $this->hitRateLimit()) {
             return;
@@ -82,16 +92,16 @@ class ChatAgent extends Component
             $this->js('history.replaceState(null, "", ' . json_encode(route('chat.show', $session)) . ')');
         }
 
-        $this->respond($llm, $conversation, $session);
+        $this->queueReply($session);
     }
 
     /**
      * Proses ulang pesan user terakhir yang belum dijawab (tidak membuat pesan baru).
      */
-    public function retry(LlmClient $llm, ChatConversation $conversation): void
+    public function retry(ChatConversation $conversation): void
     {
         $session = $this->authorizedSession();
-        if ($session === null || $conversation->pendingUserMessage($session) === null) {
+        if ($session === null || $this->isGenerating() || $conversation->pendingUserMessage($session) === null) {
             return;
         }
 
@@ -99,7 +109,21 @@ class ChatAgent extends Component
             return;
         }
 
-        $this->respond($llm, $conversation, $session);
+        $this->queueReply($session);
+    }
+
+    /**
+     * Dipanggil wire:poll selama jawaban dibuat. Saat job selesai, muat ulang pesan dan
+     * beri tahu sidebar.
+     */
+    public function tick(): void
+    {
+        $generating = $this->isGenerating();
+        if ($this->wasGenerating && ! $generating) {
+            unset($this->messages);
+            $this->dispatch('chat-session-updated', id: $this->sessionId);
+        }
+        $this->wasGenerating = $generating;
     }
 
     /**
@@ -125,84 +149,31 @@ class ChatAgent extends Component
     public function render(): View
     {
         $messages = $this->messages;
+        $generating = $this->isGenerating();
 
         return view('livewire.chat-agent', [
             'messages' => $messages,
-            'canRetry' => $messages->last()?->role === 'user',
+            'generating' => $generating,
+            'progress' => $generating ? ChatRun::progress($this->sessionId) : ['status' => '', 'text' => ''],
+            'error' => $this->errorMessage ?? ($this->sessionId !== null && ! $generating ? ChatRun::error($this->sessionId) : null),
+            'canRetry' => ! $generating && $messages->last()?->role === 'user',
         ]);
     }
 
-    private function respond(LlmClient $llm, ChatConversation $conversation, ChatSession $session): void
+    private function queueReply(ChatSession $session): void
     {
         $this->errorMessage = null;
 
-        $tools = app(ChatTools::class);
+        ChatRun::begin($session->id);
+        GenerateChatReply::dispatch((int) auth()->id(), $session->id);
 
-        // Status kegiatan (bukan isi pemikiran model): provider yang dihubungi, peralihan ke
-        // cadangan, memahami permintaan, dan memulai proses email.
-        $status = fn (string $text) => $this->stream(content: $text, replace: true, name: 'thinkingIndicator');
-        $previous = null;
-        $onProvider = function (string $provider, int $index) use ($status, &$previous): void {
-            $name = self::PROVIDER_NAMES[$provider] ?? $provider;
-            $status($index === 0 || $previous === null
-                ? "Menghubungi {$name}…"
-                : "{$previous} tidak merespons, mencoba {$name}…");
-            $previous = $name;
-        };
-
-        try {
-            $stream = $llm->stream(
-                $conversation->buildMessagesFromHistory($session, withTools: true),
-                $tools->definitions(),
-                $onProvider,
-            );
-            $status('Menunggu jawaban dari ' . $previous . '…');
-
-            // LlmStream hanya memberi tanda mulai/selesai berpikir, bukan teks reasoning.
-            $onReasoning = function (bool $thinking) use ($status): void {
-                $status($thinking ? 'Memahami permintaan…' : '');
-            };
-            foreach ($stream->deltas($onReasoning) as $chunk) {
-                // wire:stream menyisipkan HTML; keluaran model wajib di-escape.
-                $this->stream(content: e($chunk), name: 'streamedReply');
-            }
-
-            $result = $stream->result();
-        } catch (LlmUnavailableException) {
-            $this->errorMessage = self::ERROR_UNAVAILABLE;
-            $this->dispatch('chat-session-updated', id: $session->id);
-
-            return;
-        }
-
-        if ($stream->toolCalls() !== []) {
-            $status('Memulai proses email…');
-        }
-        $outcome = $stream->toolCalls() === [] ? null : $tools->run(auth()->user(), $stream->toolCalls());
-        if ($outcome === null && trim($result->content) === '') {
-            // Hanya tool yang tidak dikenal: tidak ada yang bisa ditampilkan.
-            $this->errorMessage = self::ERROR_UNAVAILABLE;
-            $this->dispatch('chat-session-updated', id: $session->id);
-
-            return;
-        }
-
-        if ($outcome === null) {
-            $conversation->storeReply($session, $result);
-        } else {
-            // Teks balasan disusun aplikasi, bukan model, supaya tidak ada klaim yang keliru.
-            $reply = $conversation->storeReply($session, new LlmResult(
-                content: $outcome->content,
-                model: $result->model,
-                provider: $result->provider,
-                promptTokens: $result->promptTokens,
-                completionTokens: $result->completionTokens,
-                latencyMs: $result->latencyMs,
-            ), $outcome->batchId);
-            $reply->toolLogs()->create($outcome->log + ['chat_session_id' => $session->id]);
-        }
-        unset($this->messages);
+        $this->wasGenerating = true;
         $this->dispatch('chat-session-updated', id: $session->id);
+    }
+
+    private function isGenerating(): bool
+    {
+        return $this->sessionId !== null && ChatRun::running($this->sessionId);
     }
 
     private function authorizedSession(): ?ChatSession

@@ -142,6 +142,12 @@ class CampusLLM:
             wait if wait is not None else wait_random_exponential(multiplier=1, max=20)
         )
         self._sleep = sleep
+        # Qwen3 lokal "berpikir" dulu (ratusan token tersembunyi) per email, jadi klasifikasi satu
+        # email bisa memakan menit. Klasifikasi dan draf tidak butuh itu; Ollama mengabaikan
+        # parameter yang tidak dikenalnya.
+        self._extra: dict[str, Any] = (
+            {"reasoning_effort": "none", "max_tokens": 1024} if provider == "ollama" else {}
+        )
 
     # ------------------------------------------------------------------ API
     @property
@@ -251,13 +257,13 @@ class CampusLLM:
         choice = self._tool_choice(tools)
         if choice is not None:
             try:
-                data, _ = self._send(self._endpoint, messages, tools=tools, tool_choice=choice)
+                data, _ = self._send(self._endpoint, messages, tools=tools, tool_choice=choice, **self._extra)
                 return data
             except LLMHTTPError as exc:
                 if exc.status not in (400, 404, 422):
                     raise
                 self._force_tool_choice = False   # gateway menolak tool_choice bernama
-        data, _ = self._send(self._endpoint, messages, tools=tools)
+        data, _ = self._send(self._endpoint, messages, tools=tools, **self._extra)
         return data
 
     def _parse(self, message: dict, tools: list[dict] | None) -> tuple[str | None, list[ToolCall]]:

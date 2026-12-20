@@ -59,18 +59,30 @@
         <div wire:loading.flex wire:target="sendMessage" class="hidden justify-end" aria-hidden="true">
             <p x-text="sent" class="max-w-[85%] select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg bg-indigo-600/80 px-4 py-2 text-sm text-white"></p>
         </div>
+        {{-- Sesaat setelah kirim, sebelum job mulai: umpan balik langsung. --}}
         <div wire:loading.block wire:target="sendMessage, retry" class="hidden max-w-[85%]">
-            <p role="status" class="sr-only">Asisten sedang menjawab…</p>
             <div aria-hidden="true" class="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-800">
-                <div wire:stream="thinkingIndicator" class="animate-pulse text-xs italic text-slate-500">Sedang menjawab…</div>
-                <div wire:stream="streamedReply" class="whitespace-pre-wrap break-words"></div>
+                <div class="animate-pulse text-xs italic text-slate-500">Mengirim…</div>
             </div>
         </div>
 
-        @if ($errorMessage || $canRetry)
+        {{-- Jawaban dibuat di antrean; kemajuannya dibaca tiap detik. Halaman tetap bebas dipakai. --}}
+        @if ($generating)
+            <div wire:poll.1s="tick" wire:loading.remove wire:target="sendMessage, retry" class="max-w-[85%]">
+                <p role="status" class="sr-only">Asisten sedang menjawab…</p>
+                <div aria-hidden="true" class="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-800">
+                    <div class="animate-pulse text-xs italic text-slate-500">{{ $progress['status'] !== '' ? $progress['status'] : 'Sedang menjawab…' }}</div>
+                    @if ($progress['text'] !== '')
+                        <div class="whitespace-pre-wrap break-words">{{ $progress['text'] }}</div>
+                    @endif
+                </div>
+            </div>
+        @endif
+
+        @if ($error || $canRetry)
             <div wire:loading.remove wire:target="sendMessage, retry" role="alert"
                  class="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-                <span class="flex-1">{{ $errorMessage ?? 'Pesan terakhir belum dijawab.' }}</span>
+                <span class="flex-1">{{ $error ?? 'Pesan terakhir belum dijawab.' }}</span>
                 @if ($canRetry)
                     <button type="button" wire:click="retry" wire:loading.attr="disabled"
                             class="min-h-10 rounded-md bg-white px-3 text-sm font-medium text-red-800 ring-1 ring-inset ring-red-300 hover:bg-red-100 disabled:opacity-50 {{ $focus }}">
@@ -85,13 +97,13 @@
         <label for="prompt-obrolan" class="sr-only">Pesan</label>
         <div class="flex items-start gap-2">
             <textarea id="prompt-obrolan" wire:model="prompt" rows="2" maxlength="1000"
-                      wire:loading.attr="disabled" wire:target="sendMessage, retry"
+                      wire:loading.attr="disabled" wire:target="sendMessage, retry" @disabled($generating)
                       @keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); $el.form.requestSubmit(); }"
                       aria-describedby="petunjuk-prompt catatan-ai @error('prompt') galat-prompt @enderror"
                       @error('prompt') aria-invalid="true" @enderror
                       class="min-w-0 flex-1 resize-y rounded-md border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
                       placeholder="Tulis pesan…"></textarea>
-            <button type="submit" wire:loading.attr="disabled" wire:target="sendMessage, retry"
+            <button type="submit" wire:loading.attr="disabled" wire:target="sendMessage, retry" @disabled($generating)
                     class="min-h-10 shrink-0 rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 {{ $focus }}">
                 Kirim
             </button>

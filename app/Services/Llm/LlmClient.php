@@ -41,6 +41,9 @@ class LlmClient
         . 'email, sudah menyetujui, atau sudah menjalankan aksi. Untuk pertanyaan lain, jawab biasa tanpa tool. '
         . 'Jawab dalam bahasa yang dipakai pengguna.';
 
+    /** Batas menunggu sambungan ke provider terbentuk. */
+    public const CONNECT_TIMEOUT_SECONDS = 5;
+
     /** Waktu ekstra di atas batas tunggu provider untuk menyimpan jawaban dan merender. */
     public const TIME_LIMIT_MARGIN_SECONDS = 30;
 
@@ -188,7 +191,11 @@ class LlmClient
         $url = $baseUrl . '/chat/completions';
         $apiKey = (string) ($settings['api_key'] ?? '');
 
-        $request = $this->http->acceptJson()->timeout($this->timeoutFor($provider));
+        // connectTimeout pendek: provider yang tidak terjangkau (mis. Senopati di luar jaringan
+        // kampus) gagal dalam hitungan detik, bukan menghabiskan seluruh batas tunggu.
+        $request = $this->http->acceptJson()
+            ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
+            ->timeout($this->timeoutFor($provider));
         if ($apiKey !== '') {
             $request = $request->withToken($apiKey);
         }
@@ -208,6 +215,9 @@ class LlmClient
         if ($tools !== []) {
             $payload['tools'] = $tools;
         }
+        if ($provider === 'ollama') {
+            $payload = $this->withoutThinking($payload);
+        }
 
         try {
             $response = $request->post($url, $payload);
@@ -224,6 +234,28 @@ class LlmClient
         }
 
         return $response;
+    }
+
+    /**
+     * Model lokal bergaya Qwen3 "berpikir" dulu (ratusan token tersembunyi) sebelum menjawab, dan
+     * di CPU/GPU laptop itu memakan puluhan detik. Matikan lewat reasoning_effort dan sakelar
+     * /no_think; keduanya diabaikan model atau versi Ollama yang tidak mengenalnya.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withoutThinking(array $payload): array
+    {
+        if (! (bool) ($this->config['ollama']['no_think'] ?? true)) {
+            return $payload;
+        }
+
+        $payload['reasoning_effort'] = 'none';
+        if (str_contains(strtolower((string) $payload['model']), 'qwen3') && ($payload['messages'][0]['role'] ?? null) === 'system') {
+            $payload['messages'][0]['content'] .= ' /no_think';
+        }
+
+        return $payload;
     }
 
     /** Pesan galat dari provider (bukan prompt, bukan kunci), dipotong pendek untuk log. */

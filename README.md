@@ -10,9 +10,19 @@ Informatika, Institut Teknologi Sepuluh Nopember.
 
 ## Unduh AGIM untuk Windows (64-bit)
 
-**[Unduh AGIM untuk Windows (.exe)](https://github.com/Haaqill/EmailManager-PBKK-B3/releases/latest/download/AGIM-1.0.0-setup.exe)**
+**[Unduh AGIM dari halaman Releases](https://github.com/Haaqill/EmailManager-PBKK-B3/releases)**
 
-Setelah mengunduh file `.exe`, klik dua kali untuk memulai instalasi, lalu buka AGIM.
+Di halaman itu, buka rilis terbaru, lalu pada bagian **Assets** unduh `AGIM-<versi>-setup.exe`. Setelah selesai,
+klik dua kali untuk memulai instalasi, lalu buka AGIM.
+
+- **SmartScreen:** installer belum ditandatangani, jadi Windows mungkin menampilkan
+  "Windows protected your PC". Klik **More info**, lalu **Run anyway**.
+- **Login Gmail:** aplikasi belum terverifikasi Google, jadi jumlah akun yang bisa terhubung
+  dibatasi. Akun harus didaftarkan sebagai penguji, atau muncul layar "Google hasn't verified
+  this app" (klik **Advanced**, lalu **Go to AGIM**).
+- **Kunci Senopati:** isi di **Pengaturan**. Senopati hanya bisa diakses dari jaringan atau VPN
+  kampus; di luar itu AGIM memakai Ollama lokal bila terpasang.
+
 Jika muncul **Mode demo**, aplikasi memakai data contoh. Menjalankan Ollama saja
 tidak menghubungkan AGIM ke Gmail. Untuk menjalankan agen secara terpisah, ikuti
 [panduan menjalankan AGIM dengan agen](./docs/menjalankan-dengan-agen.md).
@@ -25,7 +35,7 @@ tidak menghubungkan AGIM ke Gmail. Untuk menjalankan agen secara terpisah, ikuti
   dan isi email diperlakukan sebagai data, bukan perintah.
 - **Pemrosesan asinkron:** pemindaian dan sinkronisasi batch berjalan di queue sehingga antarmuka
   tetap responsif.
-- **Obrolan dengan LLM:** streaming, riwayat sesi, dan cadangan provider (Senopati, lalu Ollama).
+- **Obrolan dengan LLM:** jawaban bertahap di antrean, riwayat sesi, dan cadangan provider (Senopati, lalu Ollama).
 - **Aplikasi desktop:** dikemas dengan NativePHP, tanpa instalasi PHP atau server oleh pengguna.
 
 ## Arsitektur
@@ -127,8 +137,8 @@ npm run build
 php artisan native:build win x64        # hasil: nativephp/electron/dist/AGIM-1.0.0-setup.exe
 ```
 
-Nama berkas hasil build harus sama persis dengan tautan unduhan di atas (huruf besar-kecil
-diperhatikan) saat dilampirkan ke GitHub Release.
+Nama berkas hasil build harus `AGIM-<versi>-setup.exe` (huruf besar-kecil diperhatikan) saat
+dilampirkan ke GitHub Release. Bila versi berubah, tidak ada tautan yang perlu diubah karena README mengarah ke halaman Releases.
 
 Panduan lengkap, daftar pemeriksaan sebelum rilis, dan pemecahan masalah ada di
 [`docs/packaging.md`](./docs/packaging.md).

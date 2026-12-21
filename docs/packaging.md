@@ -118,7 +118,7 @@ pengumpulan.
 4. **Push origin**, lalu **Create Pull Request**; minta anggota lain meninjau, lalu merge ke `main`.
 5. Setelah merge: **Fetch origin**, pindah ke `main`, bangun installer (bagian 4).
 6. Di GitHub: **Releases** → **Draft a new release**, tag `v1.0.0`, lampirkan berkas `.exe`
-   (namanya harus sama persis dengan tautan unduhan di README, mis. `AGIM-1.0.0-setup.exe`), lalu
+   (namanya `AGIM-<versi>-setup.exe`, mis. `AGIM-1.0.0-setup.exe`; tautan di README mengarah ke halaman Releases), lalu
    **Publish release** (bukan draft dan bukan pre-release, supaya `/releases/latest/` menemukannya). Tautan rilis dikumpulkan di LMS bersama tautan repositori.
 
 ## 8. Risiko yang diketahui
